@@ -174,6 +174,7 @@ export type GuestIncident = {
   referenceCode: string;
   status: number;
   createdAt: string;
+  lookupToken?: string | null;
 };
 
 export type GuestIncidentRequest = {
@@ -183,6 +184,40 @@ export type GuestIncidentRequest = {
   description: string;
   deliveryRequestId?: string;
   returnRequestId?: string;
+  category?: string;
+  contactPhone?: string;
+  contactName?: string;
+};
+
+export type GuestLockerDispatchSummary = {
+  id: string;
+  status: number;
+  operatorUserId: string | null;
+  operatorName: string | null;
+  estimatedMinutes: number | null;
+  estimatedArrivalAt: string | null;
+  departedAt: string | null;
+  arrivedAt: string | null;
+  affectedIncidentCount: number;
+};
+
+export type GuestIncidentStatusDetail = {
+  id: string;
+  referenceCode: string;
+  type: string;
+  category: string | null;
+  status: number;
+  workflowStage: number;
+  title: string;
+  lockerCode: string;
+  lockerAddress: string;
+  compartmentCode: string | null;
+  resolutionSummary: string | null;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
+  activeDispatch: GuestLockerDispatchSummary | null;
+  timeline: Array<{ actionType: string; notes: string | null; createdAt: string }>;
 };
 
 export const reportGuestIncident = (body: GuestIncidentRequest, guestSessionToken?: string) =>
@@ -191,6 +226,23 @@ export const reportGuestIncident = (body: GuestIncidentRequest, guestSessionToke
     headers: { "Content-Type": "application/json", ...(guestSessionToken ? { "X-Guest-Session-Token": guestSessionToken } : {}) },
     body: JSON.stringify(body),
   });
+
+export const getGuestIncidentStatus = (
+  referenceCode: string,
+  lockerCode?: string,
+  lookupToken?: string,
+  guestSessionToken?: string,
+) => {
+  const ref = encodeURIComponent(referenceCode.trim().toUpperCase());
+  const query = lockerCode?.trim() ? `?lockerCode=${encodeURIComponent(lockerCode.trim())}` : "";
+  const headers: Record<string, string> = {};
+  if (lookupToken?.trim()) headers["X-Incident-Lookup-Token"] = lookupToken.trim();
+  if (guestSessionToken?.trim()) headers["X-Guest-Session-Token"] = guestSessionToken.trim();
+  return request<GuestIncidentStatusDetail>(`/incidents/guest/${ref}${query}`, {
+    method: "GET",
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+  });
+};
 
 export const getReturnPickup = (session: ReturnPickupSession) =>
   request<ReturnPickupSession>(`/return-pickup-sessions/${session.returnRequestId}`, {

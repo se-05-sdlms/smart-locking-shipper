@@ -115,3 +115,154 @@ for (const status of [401, 410]) {
     h.unmount();
   });
 }
+
+test('getGuestIncidentStatus queries public guest lookup endpoint with reference code, locker, and lookup token header', async () => {
+  const h = apiHarness(200, 'https://api.example.test/api/');
+  await h.api.getGuestIncidentStatus('inc-1234abcd', 'LK-01', 'TOKEN-1234', 'SESSION-5678');
+  assert.equal(h.calls[0][0], 'https://api.example.test/api/incidents/guest/INC-1234ABCD?lockerCode=LK-01');
+  assert.equal(h.calls[0][1].headers['X-Incident-Lookup-Token'], 'TOKEN-1234');
+  assert.equal(h.calls[0][1].headers['X-Guest-Session-Token'], 'SESSION-5678');
+});
+
+test('tapping Gửi hàng navigates to parcel photo guide without auto-opening camera', async () => {
+  const h = await flow();
+  h.find('WelcomeScreen')[0].props.onSend();
+  await h.flush();
+  assert.equal(Boolean(h.button('Chụp ảnh kiện hàng')), true);
+  assert.equal(Boolean(h.button('Chọn ảnh từ thư viện')), true);
+  h.unmount();
+});
+
+test('guest incident lookup requires lookup token or session and renders operator en-route banner', async () => {
+  const h = await flow();
+  h.find('WelcomeScreen')[0].props.onLookup();
+  await h.flush();
+  const fields = h.find('TextField');
+  fields[0].props.onChange('INC-TEST1234');
+  fields[1].props.onChange('LOOKUP-TOKEN-128BIT');
+  await h.flush();
+  await h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await h.flush();
+  assert.equal(h.find('p').some(node => String(node.props.children).includes('Nhân viên đang đến tủ')), true);
+  h.unmount();
+});
+
+test('guest incident lookup blocks submit without lookup token when no active session', async () => {
+  const h = await flow();
+  h.find('WelcomeScreen')[0].props.onLookup();
+  await h.flush();
+  const fields = h.find('TextField');
+  fields[0].props.onChange('INC-TEST1234');
+  await h.flush();
+  await h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await h.flush();
+  assert.equal(h.find('ApiErrorCard').some(node => String(node.props.message).includes('mã tra cứu')), true);
+  h.unmount();
+});
+
+test('guest incident lookup can be opened independently without a locker QR', async () => {
+  const h = await flow('?screen=incident-lookup');
+  const fields = h.find('TextField');
+  fields[0].props.onChange('INC-TEST1234');
+  fields[1].props.onChange('LOOKUP-TOKEN-128BIT');
+  await h.flush();
+  await h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await h.flush();
+  assert.equal(h.find('p').some(node => String(node.props.children).includes('Nhân viên đang đến tủ')), true);
+  h.unmount();
+});
+
+test('guest incident lookup renders queued, en-route without ETA, and on-site banners and refreshes actively', async () => {
+  const payloads = [
+    {
+      id: 'inc-1',
+      referenceCode: 'INC-REFRESH1',
+      type: 'Compartment',
+      category: 'CannotOpenCompartment',
+      status: 1,
+      workflowStage: 3,
+      title: 'Ngăn A01 kẹt',
+      lockerCode: 'LKR-A',
+      lockerAddress: 'Sảnh A',
+      compartmentCode: 'A01',
+      resolutionSummary: null,
+      createdAt: '2026-11-28T09:00:00Z',
+      updatedAt: '2026-11-28T09:02:00Z',
+      resolvedAt: null,
+      activeDispatch: { id: 'disp-1', status: 0, operatorUserId: null, operatorName: null, estimatedMinutes: null, estimatedArrivalAt: null, departedAt: null, arrivedAt: null, affectedIncidentCount: 0 },
+      timeline: [{ actionType: 'SiteVisitRequested', notes: 'Đã xếp lịch kiểm tra.', createdAt: '2026-11-28T09:02:00Z' }],
+    },
+    {
+      id: 'inc-1',
+      referenceCode: 'INC-REFRESH1',
+      type: 'Compartment',
+      category: 'CannotOpenCompartment',
+      status: 1,
+      workflowStage: 4,
+      title: 'Ngăn A01 kẹt',
+      lockerCode: 'LKR-A',
+      lockerAddress: 'Sảnh A',
+      compartmentCode: 'A01',
+      resolutionSummary: null,
+      createdAt: '2026-11-28T09:00:00Z',
+      updatedAt: '2026-11-28T09:10:00Z',
+      resolvedAt: null,
+      activeDispatch: { id: 'disp-1', status: 1, operatorUserId: null, operatorName: null, estimatedMinutes: null, estimatedArrivalAt: null, departedAt: '2026-11-28T09:10:00Z', arrivedAt: null, affectedIncidentCount: 0 },
+      timeline: [{ actionType: 'OperatorEnRoute', notes: 'Đang di chuyển.', createdAt: '2026-11-28T09:10:00Z' }],
+    },
+    {
+      id: 'inc-1',
+      referenceCode: 'INC-REFRESH1',
+      type: 'Compartment',
+      category: 'CannotOpenCompartment',
+      status: 1,
+      workflowStage: 5,
+      title: 'Ngăn A01 kẹt',
+      lockerCode: 'LKR-A',
+      lockerAddress: 'Sảnh A',
+      compartmentCode: 'A01',
+      resolutionSummary: null,
+      createdAt: '2026-11-28T09:00:00Z',
+      updatedAt: '2026-11-28T09:20:00Z',
+      resolvedAt: null,
+      activeDispatch: { id: 'disp-1', status: 2, operatorUserId: null, operatorName: null, estimatedMinutes: null, estimatedArrivalAt: null, departedAt: '2026-11-28T09:10:00Z', arrivedAt: '2026-11-28T09:20:00Z', affectedIncidentCount: 0 },
+      timeline: [{ actionType: 'OperatorOnSite', notes: 'Đã tới tủ.', createdAt: '2026-11-28T09:20:00Z' }],
+    },
+  ];
+  const lookupCalls = [];
+  const h = harness(true, {
+    search: '?screen=incident-lookup',
+    api: {
+      getGuestIncidentStatus: async (...args) => {
+        lookupCalls.push(args);
+        return payloads[lookupCalls.length - 1];
+      },
+    },
+  });
+  h.debounce();
+  await h.flush();
+  const fields = h.find('TextField');
+  fields[0].props.onChange('INC-REFRESH1');
+  fields[1].props.onChange('SECRET-TOKEN');
+  await h.flush();
+  await h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await h.flush();
+
+  const normalizedText = () => h.text().replace(/\s+/g, ' ');
+  assert.equal(normalizedText().includes('Đang chờ nhân viên đến tủ LKR-A'), true);
+  assert.equal(normalizedText().includes('Nhân viên đang đến tủ'), false);
+
+  h.button('Làm mới trạng thái').props.onPress();
+  await h.flush();
+  assert.equal(lookupCalls.length, 2);
+  assert.equal(lookupCalls[1][2], 'SECRET-TOKEN');
+  assert.equal(normalizedText().includes('Nhân viên đang đến tủ LKR-A'), true);
+  assert.equal(normalizedText().includes('Dự kiến lúc'), false);
+  assert.equal(normalizedText().includes('Chưa có giờ dự kiến'), true);
+
+  h.button('Làm mới trạng thái').props.onPress();
+  await h.flush();
+  assert.equal(lookupCalls.length, 3);
+  assert.equal(normalizedText().includes('Nhân viên đã có mặt tại tủ LKR-A'), true);
+  h.unmount();
+});

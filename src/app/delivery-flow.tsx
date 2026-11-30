@@ -42,6 +42,7 @@ import {
   DeliveryApiError,
   cancelDelivery,
   getDeliveryStatus,
+  getGuestIncidentStatus,
   getReturnPickup,
   initiateDelivery,
   openReturnPickup,
@@ -52,7 +53,12 @@ import {
   uploadParcelFile,
   validateReturnPickup,
 } from "./delivery-api";
-import type { DeliverySession, GuestIncidentType, ReturnPickupSession } from "./delivery-api";
+import type {
+  DeliverySession,
+  GuestIncidentStatusDetail,
+  GuestIncidentType,
+  ReturnPickupSession,
+} from "./delivery-api";
 import { LockerSupport } from "./locker-support";
 import { MAX_WAYBILL_IMAGE_BYTES, validateWaybillFile } from "./waybill-validation";
 import { createSessionGenerationGate } from "./session-generation";
@@ -84,7 +90,8 @@ type Screen =
   | "invalid-locker"
   | "locker-unavailable"
   | "incident"
-  | "incident-success";
+  | "incident-success"
+  | "incident-lookup";
 
 const INCIDENT_TYPES: { value: GuestIncidentType; label: string; hint: string }[] = [
   { value: "Compartment", label: "Không mở được ngăn / kẹt cửa", hint: "Ngăn không mở, cửa kẹt hoặc không đóng được" },
@@ -272,10 +279,12 @@ function WelcomeScreen({
   onSend,
   onReceive,
   onReport,
+  onLookup,
 }: {
   onSend: () => void;
   onReceive: () => void;
   onReport: () => void;
+  onLookup?: () => void;
 }) {
   return (
     <main className="welcome-screen relative isolate flex min-h-dvh flex-col overflow-hidden bg-[#fff4ea] text-[#172033]">
@@ -331,15 +340,26 @@ function WelcomeScreen({
           <ArrowChevronRight className="size-7 transition-transform group-hover:translate-x-1" />
         </Button>
 
-        <Button
-          fullWidth
-          className="h-11 text-sm font-semibold text-white drop-shadow-[0_1px_6px_rgba(0,0,0,.45)]"
-          size="sm"
-          variant="ghost"
-          onPress={onReport}
-        >
-          <TriangleExclamation className="size-4" /> Báo sự cố tại tủ
-        </Button>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button
+            className="h-11 text-sm font-semibold text-white drop-shadow-[0_1px_6px_rgba(0,0,0,.45)]"
+            size="sm"
+            variant="ghost"
+            onPress={onReport}
+          >
+            <TriangleExclamation className="size-4" /> Báo sự cố tại tủ
+          </Button>
+          {onLookup ? (
+            <Button
+              className="h-11 text-sm font-semibold text-white/95 drop-shadow-[0_1px_6px_rgba(0,0,0,.45)]"
+              size="sm"
+              variant="ghost"
+              onPress={onLookup}
+            >
+              <Clock className="size-4" /> Tra cứu sự cố
+            </Button>
+          ) : null}
+        </div>
       </div>
     </main>
   );
@@ -512,10 +532,19 @@ export function DeliveryFlow() {
   const incidentPending = useRef(false);
   const [incidentType, setIncidentType] = useState<GuestIncidentType | "">("");
   const [incidentDescription, setIncidentDescription] = useState("");
+  const [incidentContactName, setIncidentContactName] = useState("");
+  const [incidentContactPhone, setIncidentContactPhone] = useState("");
   const [incidentError, setIncidentError] = useState("");
   const [incidentSessionExpired, setIncidentSessionExpired] = useState(false);
   const [isSubmittingIncident, setIsSubmittingIncident] = useState(false);
   const [incidentReference, setIncidentReference] = useState("");
+  const [incidentLookupToken, setIncidentLookupToken] = useState("");
+  const [copiedLookupToken, setCopiedLookupToken] = useState(false);
+  const [lookupReference, setLookupReference] = useState("");
+  const [lookupToken, setLookupToken] = useState("");
+  const [lookupResult, setLookupResult] = useState<GuestIncidentStatusDetail | null>(null);
+  const [lookupError, setLookupError] = useState("");
+  const [isLookingUpIncident, setIsLookingUpIncident] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const deliverySessionRef = useRef<DeliverySession | null>(null);
@@ -546,6 +575,13 @@ export function DeliveryFlow() {
     const previewPhone = PREVIEW_ENABLED ? searchParams.get("phone") : null;
     const available: Screen[] = ["welcome", "receive-otp", "receive-details", "receive-open-failed", "receive-opened", "receive-success", "recipient", "parcel", "waiting", "searching", "compartment", "closing", "success", "not-found", "rejected", "expired", "full", "door-timeout", "invalid-locker", "locker-unavailable"];
     const timer = window.setTimeout(() => {
+      if (searchParams.get("screen") === "incident-lookup") {
+        if (LOCKER_CODE_PATTERN.test(scannedLockerCode)) {
+          setLockerCode(scannedLockerCode);
+        }
+        setScreen("incident-lookup");
+        return;
+      }
       if (!LOCKER_CODE_PATTERN.test(scannedLockerCode)) {
         setScreen("invalid-locker");
         return;
@@ -871,8 +907,12 @@ export function DeliveryFlow() {
     setIncidentSession(null);
     setIncidentType("");
     setIncidentDescription("");
+    setIncidentContactName("");
+    setIncidentContactPhone("");
     setIncidentError("");
     setIncidentReference("");
+    setIncidentLookupToken("");
+    setCopiedLookupToken(false);
   };
 
   const openIncidentReport = () => {
@@ -885,6 +925,8 @@ export function DeliveryFlow() {
       : screen !== "welcome" && delivery ? { token: delivery.guestSessionToken, deliveryRequestId: delivery.id } : null);
     setIncidentType(screen.startsWith("receive-") ? "Return" : "");
     setIncidentDescription("");
+    setIncidentContactName("");
+    setIncidentContactPhone("");
     setIncidentError("");
     setScreen("incident");
   };
@@ -914,8 +956,12 @@ export function DeliveryFlow() {
         description,
         deliveryRequestId: incidentSession?.deliveryRequestId,
         returnRequestId: incidentSession?.returnRequestId,
+        contactPhone: incidentContactPhone.trim() || undefined,
+        contactName: incidentContactName.trim() || undefined,
       }, incidentSession?.token);
       setIncidentReference(incident.referenceCode);
+      setIncidentLookupToken(incident.lookupToken ?? "");
+      setCopiedLookupToken(false);
       setScreen("incident-success");
     } catch (error) {
       if (error instanceof DeliveryApiError && error.code === "locker/not_found") {
@@ -1007,8 +1053,55 @@ export function DeliveryFlow() {
   const beginSend = () => {
     setApiError("");
     setScreen("parcel");
-    fileInput.current?.click();
     ensureSession().catch(handleSessionError);
+  };
+
+  const performIncidentLookup = async (reference: string, tokenOverride?: string) => {
+    const cleaned = reference.trim().toUpperCase();
+    const token = (tokenOverride ?? lookupToken).trim();
+    if (!cleaned) {
+      setLookupError("Nhập mã tham chiếu sự cố (ví dụ: INC-1234ABCD).");
+      return;
+    }
+    if (!token && !incidentSession?.token) {
+      setLookupError("Nhập mã tra cứu bảo mật được cấp khi gửi báo cáo.");
+      return;
+    }
+    setLookupError("");
+    setIsLookingUpIncident(true);
+    try {
+      const detail = await getGuestIncidentStatus(
+        cleaned,
+        undefined,
+        token || undefined,
+        incidentSession?.token,
+      );
+      setLookupResult(detail);
+    } catch (error) {
+      setLookupResult(null);
+      setLookupError(
+        error instanceof DeliveryApiError && error.status === 404
+          ? "Không tìm thấy báo cáo sự cố với mã này hoặc mã tra cứu chưa đúng."
+          : error instanceof Error
+            ? error.message
+            : "Không thể tra cứu trạng thái sự cố.",
+      );
+    } finally {
+      setIsLookingUpIncident(false);
+    }
+  };
+
+  const openIncidentLookup = (prefillReference?: string, prefillToken?: string) => {
+    const ref = (prefillReference ?? incidentReference ?? "").trim().toUpperCase();
+    const token = (prefillToken ?? incidentLookupToken ?? "").trim();
+    setLookupReference(ref);
+    setLookupToken(token);
+    setLookupError("");
+    setLookupResult(null);
+    setScreen("incident-lookup");
+    if (ref && (token || incidentSession?.token)) {
+      void performIncidentLookup(ref, token);
+    }
   };
 
   const runScan = async (file: File) => {
@@ -1187,6 +1280,7 @@ export function DeliveryFlow() {
       success: "welcome",
       incident: incidentOrigin,
       "incident-success": "welcome",
+      "incident-lookup": "welcome",
     };
     setScreen(previous[screen] ?? "welcome");
   };
@@ -1906,8 +2000,17 @@ export function DeliveryFlow() {
             tone="danger"
             icon={<TriangleExclamation className="size-10" />}
             title="Link tủ không hợp lệ"
-            description="Không xác định được tủ từ đường dẫn này. Hãy quét lại mã QR dán trên tủ Boxora để bắt đầu."
-            actions={<Button fullWidth className={SECONDARY_BUTTON_CLASS} size="lg" variant="outline" onPress={() => window.location.reload()}>Tải lại trang</Button>}
+            description="Không xác định được tủ từ đường dẫn này. Hãy quét lại mã QR dán trên tủ Boxora để bắt đầu, hoặc tra cứu sự cố đã gửi."
+            actions={
+              <div className="space-y-3">
+                <Button fullWidth className={PRIMARY_BUTTON_CLASS} size="lg" onPress={() => openIncidentLookup()}>
+                  Tra cứu trạng thái sự cố
+                </Button>
+                <Button fullWidth className={SECONDARY_BUTTON_CLASS} size="lg" variant="outline" onPress={() => window.location.reload()}>
+                  Tải lại trang
+                </Button>
+              </div>
+            }
           />
         );
 
@@ -1962,6 +2065,27 @@ export function DeliveryFlow() {
               </Card.Content>
             </Card>
 
+            <Card className={`mt-4 gap-0 p-0 ${SURFACE_CARD_CLASS}`}>
+              <Card.Content className="space-y-3 p-4">
+                <TextField
+                  className="w-full"
+                  value={incidentContactName}
+                  onChange={(value) => setIncidentContactName(value.slice(0, 150))}
+                >
+                  <Label className="font-semibold text-[#303747]">Tên người báo (không bắt buộc)</Label>
+                  <Input className="mt-1.5 rounded-xl" placeholder="Ví dụ: Anh Minh - Shipper" />
+                </TextField>
+                <TextField
+                  className="w-full"
+                  value={incidentContactPhone}
+                  onChange={(value) => setIncidentContactPhone(value.slice(0, 20))}
+                >
+                  <Label className="font-semibold text-[#303747]">Số điện thoại liên hệ của bạn (không bắt buộc)</Label>
+                  <Input className="mt-1.5 rounded-xl" inputMode="tel" placeholder="Chỉ nhập số của bạn để vận hành liên hệ lại" />
+                </TextField>
+              </Card.Content>
+            </Card>
+
             {incidentError ? <div className="pt-4"><ApiErrorCard message={incidentError} /></div> : null}
             {incidentSessionExpired ? <Button className="mt-3" variant="outline" onPress={reset}>Về trang đầu để báo sự cố tại tủ</Button> : null}
 
@@ -1980,11 +2104,201 @@ export function DeliveryFlow() {
             tone="success"
             icon={<CircleCheckFill className="size-11" />}
             title="Đã gửi báo cáo sự cố"
-            description="Bộ phận vận hành đã nhận báo cáo. Dùng mã tham chiếu dưới đây khi cần liên hệ theo dõi."
-            details={<InfoRows rows={[["Mã tham chiếu", incidentReference], ["Locker", lockerCode]]} />}
-            actions={<Button fullWidth className={PRIMARY_BUTTON_CLASS} size="lg" onPress={reset}>Về trang đầu</Button>}
+            description="Bộ phận vận hành đã nhận báo cáo. Lưu lại mã tham chiếu và mã tra cứu bảo mật bên dưới (mã tra cứu chỉ hiển thị một lần)."
+            details={
+              <InfoRows
+                rows={[
+                  ["Mã tham chiếu", incidentReference],
+                  ...(incidentLookupToken ? [["Mã tra cứu", incidentLookupToken] as [string, string]] : []),
+                  ["Locker", lockerCode],
+                ]}
+              />
+            }
+            actions={
+              <div className="space-y-3">
+                {incidentLookupToken ? (
+                  <Button
+                    fullWidth
+                    className={SECONDARY_BUTTON_CLASS}
+                    size="md"
+                    variant="outline"
+                    onPress={() => {
+                      void navigator.clipboard?.writeText(incidentLookupToken);
+                      setCopiedLookupToken(true);
+                    }}
+                  >
+                    {copiedLookupToken ? "Đã sao chép mã tra cứu" : "Sao chép mã tra cứu"}
+                  </Button>
+                ) : null}
+                <Button fullWidth className={PRIMARY_BUTTON_CLASS} size="lg" onPress={() => openIncidentLookup(incidentReference, incidentLookupToken)}>
+                  Theo dõi trạng thái sự cố
+                </Button>
+                <Button fullWidth className={SECONDARY_BUTTON_CLASS} size="lg" variant="outline" onPress={reset}>
+                  Về trang đầu
+                </Button>
+              </div>
+            }
           />
         );
+
+      case "incident-lookup": {
+        const stageLabels: Record<number, string> = {
+          0: "Đã gửi báo cáo",
+          1: "Đã tiếp nhận",
+          2: "Đang xử lý từ xa",
+          3: "Chờ nhân viên đến tủ",
+          4: "Nhân viên đang đến tủ",
+          5: "Nhân viên đã có mặt tại tủ",
+          6: "Đang chờ bảo trì",
+          7: "Đã chuyển cấp quản trị",
+          8: "Đã giải quyết",
+        };
+        const etaDate =
+          lookupResult?.workflowStage === 4 &&
+          lookupResult?.activeDispatch?.estimatedArrivalAt
+            ? new Date(lookupResult.activeDispatch.estimatedArrivalAt)
+            : null;
+        const eta =
+          etaDate && !Number.isNaN(etaDate.getTime())
+            ? new Intl.DateTimeFormat("vi-VN", { timeStyle: "short" }).format(etaDate)
+            : null;
+        const timelineLabels: Record<string, string> = {
+          Created: "Đã tiếp nhận báo cáo sự cố.",
+          SiteVisitRequested: "Đã xếp lịch nhân viên đến tủ kiểm tra.",
+          SiteVisitAutoQueued: "Đã tự xếp lịch nhân viên đến tủ kiểm tra.",
+          DispatchAssigned: "Đã phân công nhân viên hỗ trợ đến tủ.",
+          OperatorEnRoute: "Nhân viên vận hành đang di chuyển đến tủ.",
+          DispatchEtaUpdated: "Đã cập nhật thời gian dự kiến nhân viên đến tủ.",
+          OperatorOnSite: "Nhân viên vận hành đã có mặt tại tủ.",
+          DispatchSyncedEnRoute: "Đã ghép vào chuyến đang di chuyển tới tủ.",
+          DispatchSyncedOnSite: "Đã tiếp nhận vào chuyến đang có mặt tại tủ.",
+          EmergencyUnlockAttempted: "Đã thử mở khóa ngăn tủ từ xa.",
+          MaintenanceCreated: "Đã tạo yêu cầu bảo trì kỹ thuật.",
+          MaintenanceClosed: "Đã hoàn tất bảo trì kỹ thuật.",
+          MaintenanceCancelled: "Đã hủy yêu cầu bảo trì kỹ thuật.",
+          AutoResolved: "Sự cố đã được tự động đóng.",
+          StatusChanged: "Đã cập nhật trạng thái xử lý.",
+        };
+        return (
+          <div className="flex flex-1 flex-col">
+            <div className="mb-4">
+              <h1 className="text-[1.75rem] font-bold tracking-[-0.045em] text-[#172033]">Tra cứu trạng thái sự cố</h1>
+              <p className="mt-1 text-sm leading-6 text-muted">Nhập mã tham chiếu (INC-...) để xem nhân viên vận hành đang xử lý tới bước nào.</p>
+            </div>
+
+            <Form
+              className="space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void performIncidentLookup(lookupReference);
+              }}
+            >
+              <TextField
+                className="w-full"
+                value={lookupReference}
+                onChange={(val) => { setLookupReference(val.toUpperCase()); setLookupError(""); }}
+              >
+                <Label className="font-semibold text-[#303747]">Mã tham chiếu sự cố</Label>
+                <Input className="mt-1.5 rounded-xl font-mono uppercase" placeholder="Ví dụ: INC-1234ABCD" />
+              </TextField>
+              <TextField
+                className="w-full"
+                value={lookupToken}
+                onChange={(val) => { setLookupToken(val.trim()); setLookupError(""); }}
+              >
+                <Label className="font-semibold text-[#303747]">Mã tra cứu bảo mật</Label>
+                <Input className="mt-1.5 rounded-xl font-mono" placeholder="Dán mã tra cứu được cấp khi gửi báo cáo" />
+              </TextField>
+              <Button fullWidth className={PRIMARY_BUTTON_CLASS} isPending={isLookingUpIncident} size="lg" type="submit">
+                {isLookingUpIncident ? <><Spinner color="current" size="sm" /> Đang tra cứu...</> : "Tra cứu trạng thái"}
+              </Button>
+            </Form>
+
+            {lookupError ? <div className="pt-4"><ApiErrorCard message={lookupError} /></div> : null}
+
+            {lookupResult ? (
+              <div className="mt-5 space-y-4">
+                {lookupResult.status !== 0 &&
+                lookupResult.status !== 2 &&
+                lookupResult.status !== 3 &&
+                lookupResult.workflowStage === 4 &&
+                lookupResult.activeDispatch?.status === 1 ? (
+                  <Card className="border border-[#f6c8ad] bg-[#fff4eb]">
+                    <Card.Content className="p-4 text-sm text-[#8b3c0d]">
+                      <p className="font-bold">Nhân viên đang đến tủ {lookupResult.lockerCode}</p>
+                      <p className="mt-1">
+                        Nhân viên vận hành đang di chuyển tới hỗ trợ
+                        {eta ? ` · Dự kiến đến lúc ${eta}` : " · Chưa có giờ dự kiến"}.
+                      </p>
+                    </Card.Content>
+                  </Card>
+                ) : lookupResult.status !== 0 &&
+                  lookupResult.status !== 2 &&
+                  lookupResult.status !== 3 &&
+                  lookupResult.workflowStage === 5 &&
+                  lookupResult.activeDispatch?.status === 2 ? (
+                  <Card className="border border-success/40 bg-success-soft">
+                    <Card.Content className="p-4 text-sm text-success-soft-foreground">
+                      <p className="font-bold">Nhân viên đã có mặt tại tủ {lookupResult.lockerCode}</p>
+                      <p className="mt-1">Nhân viên vận hành đang trực tiếp kiểm tra tại tủ.</p>
+                    </Card.Content>
+                  </Card>
+                ) : lookupResult.status !== 2 &&
+                  lookupResult.status !== 3 &&
+                  lookupResult.workflowStage === 3 ? (
+                  <Card className="border border-border bg-surface-secondary">
+                    <Card.Content className="p-4 text-sm text-[#172033]">
+                      <p className="font-bold">Đang chờ nhân viên đến tủ {lookupResult.lockerCode}</p>
+                      <p className="mt-1 text-muted">
+                        Sự cố đã xếp lịch hỗ trợ tại tủ. Bấm &quot;Làm mới trạng thái&quot; để cập nhật khi nhân viên xuất phát.
+                      </p>
+                    </Card.Content>
+                  </Card>
+                ) : null}
+
+                <Card className={SURFACE_CARD_CLASS}>
+                  <Card.Content className="space-y-3 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-muted">{lookupResult.referenceCode}</span>
+                      <Chip color={lookupResult.status === 2 ? "success" : "warning"} size="sm" variant="soft">
+                        {stageLabels[lookupResult.workflowStage] ?? "Đang xử lý"}
+                      </Chip>
+                    </div>
+                    <p className="font-bold text-[#172033]">{lookupResult.title}</p>
+                    {lookupResult.resolutionSummary ? (
+                      <p className="rounded-xl bg-success-soft p-3 text-sm text-success-soft-foreground">
+                        Kết quả: {lookupResult.resolutionSummary}
+                      </p>
+                    ) : null}
+                    {lookupResult.timeline.length > 0 ? (
+                      <ol className="space-y-2 border-t border-border pt-3 text-xs">
+                        {lookupResult.timeline.map((step, idx) => (
+                          <li key={idx} className="border-l-2 border-[#f6c8ad] pl-3">
+                            <p className="font-medium text-[#172033]">
+                              {step.notes || timelineLabels[step.actionType] || step.actionType}
+                            </p>
+                            <p className="text-muted">
+                              {new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(step.createdAt))}
+                            </p>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : null}
+                  </Card.Content>
+                </Card>
+
+                <Button fullWidth className={SECONDARY_BUTTON_CLASS} size="md" variant="outline" onPress={() => void performIncidentLookup(lookupResult.referenceCode, lookupToken)}>
+                  Làm mới trạng thái
+                </Button>
+              </div>
+            ) : null}
+
+            <div className="mt-auto pt-6">
+              <Button fullWidth className={SECONDARY_BUTTON_CLASS} size="lg" variant="outline" onPress={reset}>Về trang đầu</Button>
+            </div>
+          </div>
+        );
+      }
 
       case "locker-unavailable":
         return (
@@ -2010,6 +2324,7 @@ export function DeliveryFlow() {
     return (
       <>
         <WelcomeScreen
+          onLookup={() => openIncidentLookup()}
           onReceive={() => setScreen("receive-otp")}
           onReport={openIncidentReport}
           onSend={beginSend}
