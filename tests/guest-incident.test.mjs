@@ -133,34 +133,91 @@ test('tapping Gửi hàng navigates to parcel photo guide without auto-opening c
   h.unmount();
 });
 
-test('guest incident lookup requires lookup token or session and renders operator en-route banner', async () => {
+test('guest incident lookup requires lookup token or session and renders status/next-step on result card with high-contrast button', async () => {
   const h = await flow();
   h.find('WelcomeScreen')[0].props.onLookup();
   await h.flush();
+  const normalized = () => h.text().replace(/\s+/g, ' ');
+  assert.equal(normalized().includes('INC-...') && normalized().includes('mã tra cứu bảo mật') && normalized().includes('bắt buộc'), true);
+  const submitBtn = h.button('Tra cứu trạng thái');
+  assert.equal(submitBtn.props.className.includes('bg-[#C43B00]'), true);
+  assert.equal(submitBtn.props.className.includes('text-white'), true);
+
   const fields = h.find('TextField');
   fields[0].props.onChange('INC-TEST1234');
   fields[1].props.onChange('LOOKUP-TOKEN-128BIT');
   await h.flush();
   await h.find('Form')[0].props.onSubmit({ preventDefault() {} });
   await h.flush();
-  assert.equal(h.find('p').some(node => String(node.props.children).includes('Nhân viên đang đến tủ')), true);
+  assert.equal(normalized().includes('Nhân viên đang đến tủ'), true);
+  assert.equal(normalized().includes('Nhân viên kiểm tra tại tủ'), true);
   h.unmount();
 });
 
-test('guest incident lookup blocks submit without lookup token when no active session', async () => {
+test('guest incident lookup shows inline errors under empty fields and clears stale result on wrong pair', async () => {
+  let rejectNext = false;
   const h = await flow();
-  h.find('WelcomeScreen')[0].props.onLookup();
-  await h.flush();
-  const fields = h.find('TextField');
-  fields[0].props.onChange('INC-TEST1234');
-  await h.flush();
-  await h.find('Form')[0].props.onSubmit({ preventDefault() {} });
-  await h.flush();
-  assert.equal(h.find('ApiErrorCard').some(node => String(node.props.message).includes('mã tra cứu')), true);
+  // Seed a valid lookup first, then submit empty and wrong-pair inputs
+  const hErr = harness(true, {
+    search: '?screen=incident-lookup',
+    api: {
+      getGuestIncidentStatus: async (ref) => {
+        if (rejectNext) throw new DeliveryApiError('Not found', 404);
+        return {
+          id: 'inc-1',
+          referenceCode: ref,
+          type: 'Compartment',
+          category: 'CannotOpenCompartment',
+          status: 1,
+          workflowStage: 3,
+          title: 'Ngăn kẹt',
+          lockerCode: 'LKR-A',
+          lockerAddress: 'Sảnh A',
+          compartmentCode: 'A01',
+          resolutionSummary: null,
+          createdAt: '2026-11-28T09:00:00Z',
+          updatedAt: '2026-11-28T09:02:00Z',
+          resolvedAt: null,
+          activeDispatch: null,
+          timeline: [{ actionType: 'Created', notes: 'Hệ thống đã nhận báo cáo.', createdAt: '2026-11-28T09:00:00Z' }],
+        };
+      },
+    },
+  });
+  hErr.debounce();
+  await hErr.flush();
+
+  // 1. Empty both fields -> inline errors under each TextField
+  await hErr.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await hErr.flush();
+  const fields = hErr.find('TextField');
+  assert.equal(JSON.stringify(fields[0]).includes('Vui lòng nhập mã tham chiếu'), true);
+  assert.equal(JSON.stringify(fields[1]).includes('Vui lòng nhập mã tra cứu bảo mật'), true);
+  assert.equal(hErr.find('ApiErrorCard').length, 0);
+
+  // 2. Valid lookup renders result card
+  fields[0].props.onChange('INC-VALID1');
+  fields[1].props.onChange('VALID-TOKEN');
+  await hErr.flush();
+  await hErr.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await hErr.flush();
+  assert.equal(hErr.text().includes('Đã xếp lịch kiểm tra tại tủ'), true);
+
+  // 3. Wrong pair (404) clears previous result card and shows unified message
+  rejectNext = true;
+  hErr.find('TextField')[1].props.onChange('WRONG-TOKEN');
+  await hErr.flush();
+  await hErr.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await hErr.flush();
+  assert.equal(hErr.text().includes('Đã xếp lịch kiểm tra tại tủ'), false);
+  assert.equal(hErr.text().includes('INC-VALID1'), false);
+  assert.equal(hErr.find('ApiErrorCard').some(node => String(node.props.message) === 'Kiểm tra lại cả hai mã được cấp khi gửi báo cáo rồi thử lại.'), true);
+
   h.unmount();
+  hErr.unmount();
 });
 
-test('guest incident lookup can be opened independently without a locker QR', async () => {
+test('guest incident lookup can be opened independently without a locker QR and immediately after submit', async () => {
   const h = await flow('?screen=incident-lookup');
   const fields = h.find('TextField');
   fields[0].props.onChange('INC-TEST1234');
@@ -168,12 +225,42 @@ test('guest incident lookup can be opened independently without a locker QR', as
   await h.flush();
   await h.find('Form')[0].props.onSubmit({ preventDefault() {} });
   await h.flush();
-  assert.equal(h.find('p').some(node => String(node.props.children).includes('Nhân viên đang đến tủ')), true);
+  assert.equal(h.text().includes('Nhân viên đang đến tủ'), true);
   h.unmount();
+
+  // Immediate flow from report submission -> incident-success -> Theo dõi trạng thái sự cố
+  const hSubmit = await flow();
+  const submit = await report(hSubmit, true);
+  submit();
+  hSubmit.incidents[0].response.resolve({ referenceCode: 'INC-AUTO99', lookupToken: 'TOK-AUTO99' });
+  await hSubmit.flush();
+  assert.equal(String(hSubmit.find('StatusScreen')[0].props.description).includes('Hệ thống đã nhận báo cáo'), true);
+  hSubmit.button('Theo dõi trạng thái sự cố').props.onPress();
+  await hSubmit.flush();
+  assert.equal(hSubmit.text().includes('INC-AUTO99'), true);
+  hSubmit.unmount();
 });
 
-test('guest incident lookup renders queued, en-route without ETA, and on-site banners and refreshes actively', async () => {
+test('guest incident lookup renders open, queued, en-route without ETA, and on-site summary/next-step and refreshes actively', async () => {
   const payloads = [
+    {
+      id: 'inc-1',
+      referenceCode: 'INC-REFRESH1',
+      type: 'Compartment',
+      category: 'CannotOpenCompartment',
+      status: 0,
+      workflowStage: 0,
+      title: 'Ngăn A01 kẹt',
+      lockerCode: 'LKR-A',
+      lockerAddress: 'Sảnh A',
+      compartmentCode: 'A01',
+      resolutionSummary: null,
+      createdAt: '2026-11-28T09:00:00Z',
+      updatedAt: '2026-11-28T09:00:00Z',
+      resolvedAt: null,
+      activeDispatch: null,
+      timeline: [{ actionType: 'Created', notes: 'Hệ thống đã nhận báo cáo.', createdAt: '2026-11-28T09:00:00Z' }],
+    },
     {
       id: 'inc-1',
       referenceCode: 'INC-REFRESH1',
@@ -249,20 +336,168 @@ test('guest incident lookup renders queued, en-route without ETA, and on-site ba
   await h.flush();
 
   const normalizedText = () => h.text().replace(/\s+/g, ' ');
-  assert.equal(normalizedText().includes('Đang chờ nhân viên đến tủ LKR-A'), true);
-  assert.equal(normalizedText().includes('Nhân viên đang đến tủ'), false);
+  // 1. Submitted / Open
+  assert.equal(normalizedText().includes('Đã gửi báo cáo'), true);
+  assert.equal(normalizedText().includes('Nhân viên vận hành sẽ tiếp nhận'), true);
+  assert.equal(normalizedText().includes('Chưa có giờ đến dự kiến'), false);
 
+  // 2. Queued
   h.button('Làm mới trạng thái').props.onPress();
   await h.flush();
-  assert.equal(lookupCalls.length, 2);
-  assert.equal(lookupCalls[1][2], 'SECRET-TOKEN');
-  assert.equal(normalizedText().includes('Nhân viên đang đến tủ LKR-A'), true);
-  assert.equal(normalizedText().includes('Dự kiến lúc'), false);
-  assert.equal(normalizedText().includes('Chưa có giờ dự kiến'), true);
+  assert.equal(normalizedText().includes('Đã xếp lịch kiểm tra tại tủ'), true);
+  assert.equal(normalizedText().includes('Chờ nhân viên xuất phát đến tủ'), true);
+  assert.equal(normalizedText().includes('Nhân viên đang đến tủ'), false);
+  assert.equal(normalizedText().includes('Chưa có giờ đến dự kiến'), false);
 
+  // 3. EnRoute without ETA
   h.button('Làm mới trạng thái').props.onPress();
   await h.flush();
   assert.equal(lookupCalls.length, 3);
-  assert.equal(normalizedText().includes('Nhân viên đã có mặt tại tủ LKR-A'), true);
+  assert.equal(lookupCalls[2][2], 'SECRET-TOKEN');
+  assert.equal(normalizedText().includes('Nhân viên đang đến tủ'), true);
+  assert.equal(normalizedText().includes('Nhân viên kiểm tra tại tủ'), true);
+  assert.equal(normalizedText().includes('Dự kiến đến lúc'), false);
+  assert.equal(normalizedText().includes('Chưa có giờ đến dự kiến'), true);
+
+  // 4. OnSite
+  h.button('Làm mới trạng thái').props.onPress();
+  await h.flush();
+  assert.equal(lookupCalls.length, 4);
+  assert.equal(normalizedText().includes('Nhân viên đã có mặt tại tủ'), true);
+  assert.equal(normalizedText().includes('Nhân viên kiểm tra tại tủ'), true);
+  assert.equal(normalizedText().includes('Chưa có giờ đến dự kiến'), false);
+  h.unmount();
+});
+
+test('guest incident lookup hides stale card on either input edit, cancels overlapping/late responses & loading state, and refreshes only the verified pair', async () => {
+  const makeDeferred = () => {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+  const makeDetail = (referenceCode, title, workflowStage = 3) => ({
+    id: `id-${referenceCode}`,
+    referenceCode,
+    type: 'Compartment',
+    category: 'CannotOpenCompartment',
+    status: 1,
+    workflowStage,
+    title,
+    lockerCode: 'LKR-A',
+    lockerAddress: 'Sảnh A',
+    compartmentCode: 'A01',
+    resolutionSummary: null,
+    createdAt: '2026-11-28T09:00:00Z',
+    updatedAt: '2026-11-28T09:10:00Z',
+    resolvedAt: null,
+    activeDispatch: workflowStage === 4
+      ? { id: 'disp-b', status: 1, operatorUserId: null, operatorName: null, estimatedMinutes: null, estimatedArrivalAt: null, departedAt: '2026-11-28T09:10:00Z', arrivedAt: null, affectedIncidentCount: 0 }
+      : { id: 'disp-a', status: 0, operatorUserId: null, operatorName: null, estimatedMinutes: null, estimatedArrivalAt: null, departedAt: null, arrivedAt: null, affectedIncidentCount: 0 },
+    timeline: [{ actionType: 'Created', notes: 'Hệ thống đã nhận báo cáo.', createdAt: '2026-11-28T09:00:00Z' }],
+  });
+
+  const pending = [];
+  const calls = [];
+  const h = harness(true, {
+    search: '?screen=incident-lookup',
+    api: {
+      getGuestIncidentStatus: (...args) => {
+        calls.push(args);
+        const d = makeDeferred();
+        pending.push(d);
+        return d.promise;
+      },
+    },
+  });
+  h.debounce();
+  await h.flush();
+
+  // 1. Lookup A succeeds
+  h.find('TextField')[0].props.onChange('INC-AAAA1111');
+  h.find('TextField')[1].props.onChange('TOKEN-A');
+  await h.flush();
+  void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await h.flush();
+  pending[0].resolve(makeDetail('INC-AAAA1111', 'Sự cố A ban đầu', 3));
+  await h.flush();
+  assert.equal(h.text().includes('INC-AAAA1111'), true);
+  assert.equal(h.text().includes('Sự cố A ban đầu'), true);
+  assert.equal(Boolean(h.button('Làm mới trạng thái')), true);
+
+  // 2. Editing reference clears stale card A & hides Refresh button
+  h.find('TextField')[0].props.onChange('INC-BBBB2222');
+  await h.flush();
+  assert.equal(h.text().includes('INC-AAAA1111'), false);
+  assert.equal(h.text().includes('Sự cố A ban đầu'), false);
+  assert.equal(h.button('Làm mới trạng thái'), undefined);
+
+  // 3. Re-lookup A, then edit token -> clears stale card A & invalidates late response
+  h.find('TextField')[0].props.onChange('INC-AAAA1111');
+  await h.flush();
+  void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await h.flush();
+  pending[1].resolve(makeDetail('INC-AAAA1111', 'Sự cố A lần 2', 3));
+  await h.flush();
+  assert.equal(h.text().includes('Sự cố A lần 2'), true);
+
+  h.find('TextField')[1].props.onChange('TOKEN-B');
+  await h.flush();
+  assert.equal(h.text().includes('Sự cố A lần 2'), false);
+  assert.equal(h.button('Làm mới trạng thái'), undefined);
+
+  // 4. Start request 3 (slow), edit input before it finishes -> clears loading & ignores late failure
+  h.find('TextField')[0].props.onChange('INC-SLOW1111');
+  await h.flush();
+  void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await h.flush();
+  assert.equal(h.button('Đang tra cứu...').props.isPending, true);
+
+  h.find('TextField')[0].props.onChange('INC-BBBB2222');
+  await h.flush();
+  assert.equal(h.button('Tra cứu trạng thái').props.isPending, false);
+
+  pending[2].reject(new DeliveryApiError('Not found', 404, 'incident/not_found'));
+  await h.flush();
+  assert.equal(h.find('ApiErrorCard').length, 0);
+  assert.equal(h.button('Tra cứu trạng thái').props.isPending, false);
+
+  // 5. Overlapping requests: req 4 starts for C, req 5 starts for B; req 5 succeeds with B, then late req 4 fails/resolves -> must NOT clear B or error or flip loading
+  h.find('TextField')[0].props.onChange('INC-CCCC3333');
+  h.find('TextField')[1].props.onChange('TOKEN-C');
+  await h.flush();
+  void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await h.flush();
+  assert.equal(h.button('Đang tra cứu...').props.isPending, true);
+
+  h.find('TextField')[0].props.onChange('INC-BBBB2222');
+  h.find('TextField')[1].props.onChange('TOKEN-B');
+  await h.flush();
+  void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await h.flush();
+
+  pending[4].resolve(makeDetail('INC-BBBB2222', 'Sự cố B hợp lệ', 4));
+  await h.flush();
+  assert.equal(h.text().includes('Sự cố B hợp lệ'), true);
+  assert.equal(h.button('Tra cứu trạng thái').props.isPending, false);
+
+  // Late rejection of req 4 (index 3) does not wipe out B or show error
+  pending[3].reject(new DeliveryApiError('Forbidden', 403, 'incident/forbidden'));
+  await h.flush();
+  assert.equal(h.text().includes('Sự cố B hợp lệ'), true);
+  assert.equal(h.find('ApiErrorCard').length, 0);
+
+  // 6. Refresh uses verified pair (INC-BBBB2222, TOKEN-B) and updates B
+  h.button('Làm mới trạng thái').props.onPress();
+  await h.flush();
+  assert.equal(calls.at(-1)[0], 'INC-BBBB2222');
+  assert.equal(calls.at(-1)[2], 'TOKEN-B');
+  pending[5].resolve(makeDetail('INC-BBBB2222', 'Sự cố B sau làm mới', 4));
+  await h.flush();
+  assert.equal(h.text().includes('Sự cố B sau làm mới'), true);
+
   h.unmount();
 });
