@@ -533,6 +533,99 @@ test('guest incident report uses native radio group with 5 options, clear focus 
   h.unmount();
 });
 
+test('guest incident lookup pre-mounts role="alert" live region, keeps focus on async error/retry, and avoids duplicate announcement', async () => {
+  const makeDeferred = () => {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+  const pending = [];
+  const h = harness(true, {
+    search: '?screen=incident-lookup',
+    api: {
+      getGuestIncidentStatus: () => {
+        const d = makeDeferred();
+        pending.push(d);
+        return d.promise;
+      },
+    },
+  });
+  h.debounce();
+  await h.flush();
+
+  const collectNodes = (node, acc = []) => {
+    if (Array.isArray(node)) node.forEach(item => collectNodes(item, acc));
+    else if (node && typeof node === 'object') {
+      acc.push(node);
+      collectNodes(node.props?.children, acc);
+    }
+    return acc;
+  };
+  const findAlertRegion = () => h.find('div').find(node => node.props.id === 'lookup-error');
+
+  // Pre-mounted alert region exists before any submit, with aria-atomic="true" and no redundant aria-live.
+  const regionBefore = findAlertRegion();
+  assert.equal(regionBefore?.props.role, 'alert');
+  assert.equal(regionBefore?.props['aria-atomic'], 'true');
+  assert.equal(regionBefore?.props['aria-live'], undefined);
+  assert.equal(h.find('div').filter(node => node.props.role === 'alert').length, 1);
+  assert.equal(collectNodes(regionBefore?.props.children).some(node => node.type?.name === 'ApiErrorCard' || node.type === 'ApiErrorCard'), false);
+
+  const focused = [];
+  const inputs = h.find('Input');
+  inputs[0].props.ref.current = { focus: () => focused.push('ref') };
+  inputs[1].props.ref.current = { focus: () => focused.push('token') };
+
+  // 1. Submit invalid reference + token -> async 404 renders error inside pre-mounted #lookup-error without moving focus.
+  h.find('TextField')[0].props.onChange('SAI');
+  h.find('TextField')[1].props.onChange('EXAMPLE-INVALID');
+  await h.flush();
+  void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await h.flush();
+
+  pending[0].reject(new DeliveryApiError('Not found', 404, 'incident/not_found'));
+  await h.flush();
+
+  const expectedMessage = 'Kiểm tra lại cả hai mã được cấp khi gửi báo cáo rồi thử lại.';
+  const regionAfterError = findAlertRegion();
+  const errorCards = collectNodes(regionAfterError?.props.children).filter(node => node.type?.name === 'ApiErrorCard');
+  assert.equal(errorCards.length, 1);
+  assert.equal(errorCards[0].props.message, expectedMessage);
+  const cardTree = collectNodes(errorCards[0].type(errorCards[0].props));
+  assert.equal(cardTree.find(node => node.type === 'TriangleExclamation')?.props['aria-hidden'], 'true');
+  assert.equal(h.find('div').filter(node => node.props.role === 'alert').length, 1);
+  assert.equal(cardTree.some(node => node.props['aria-live'] !== undefined || node.props.role === 'alert'), false);
+  assert.deepEqual(focused, []);
+  assert.equal(h.find('Input')[0].props['aria-describedby'], undefined);
+  assert.equal(h.find('Input')[1].props['aria-describedby'], undefined);
+
+  // 2. Retry with the same invalid codes -> clears while pending, then repopulates #lookup-error without stealing focus.
+  void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await h.flush();
+  assert.equal(Boolean(findAlertRegion()), true);
+  assert.equal(h.find('ApiErrorCard').length, 0);
+
+  pending[1].reject(new DeliveryApiError('Not found', 404, 'incident/not_found'));
+  await h.flush();
+  assert.equal(collectNodes(findAlertRegion()?.props.children).find(node => node.type?.name === 'ApiErrorCard')?.props.message, expectedMessage);
+  assert.deepEqual(focused, []);
+
+  // 3. Clearing fields and submitting empty clears #lookup-error and focuses first invalid field instead.
+  h.find('TextField')[0].props.onChange('');
+  h.find('TextField')[1].props.onChange('');
+  await h.flush();
+  void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  await h.flush();
+  assert.equal(h.find('ApiErrorCard').length, 0);
+  assert.deepEqual(focused, ['ref']);
+
+  h.unmount();
+});
+
 test('guest incident lookup links errors via stable aria-describedby, uses #B42318 contrast, clears link on edit, and focuses first invalid field', async () => {
   const h = await flow();
   h.find('WelcomeScreen')[0].props.onLookup();

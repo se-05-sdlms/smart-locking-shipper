@@ -457,7 +457,7 @@ function ApiErrorCard({ message }: { message: string }) {
   return (
     <Card variant="secondary">
       <Card.Content className="flex items-start gap-3 text-sm">
-        <TriangleExclamation className="mt-0.5 size-5 shrink-0 text-danger" />
+        <TriangleExclamation aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-danger" />
         <span>{message}</span>
       </Card.Content>
     </Card>
@@ -2388,7 +2388,9 @@ export function DeliveryFlow() {
               </Button>
             </Form>
 
-            {lookupError ? <div className="pt-4"><ApiErrorCard message={lookupError} /></div> : null}
+            <div aria-atomic="true" id="lookup-error" role="alert">
+              {lookupError ? <div className="pt-4"><ApiErrorCard message={lookupError} /></div> : null}
+            </div>
 
             {lookupResult && lookupSummary ? (
               <div className="mt-5 space-y-4">
