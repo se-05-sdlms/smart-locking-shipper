@@ -51,7 +51,8 @@ async function report(h, welcome = false) {
   if (welcome) h.find('WelcomeScreen')[0].props.onReport();
   else h.button('Báo sự cố tại tủ').props.onPress();
   await h.flush();
-  h.find('RadioGroup')[0].props.onChange('Other');
+  const otherRadio = h.find('input').find(node => node.props.type === 'radio' && node.props.value === 'Other');
+  otherRadio.props.onChange();
   h.find('TextField')[0].props.onChange('Ngăn tủ không mở sau khi xác nhận.');
   await h.flush();
   return () => h.find('Form')[0].props.onSubmit({ preventDefault() {} });
@@ -498,6 +499,111 @@ test('guest incident lookup hides stale card on either input edit, cancels overl
   pending[5].resolve(makeDetail('INC-BBBB2222', 'Sự cố B sau làm mới', 4));
   await h.flush();
   assert.equal(h.text().includes('Sự cố B sau làm mới'), true);
+
+  h.unmount();
+});
+
+test('guest incident report uses native radio group with 5 options, clear focus outline, and >=4.5:1 button/hint contrast', async () => {
+  const h = await flow();
+  h.find('WelcomeScreen')[0].props.onReport();
+  await h.flush();
+
+  const group = h.find('div').find(node => node.props.role === 'radiogroup');
+  assert.equal(group?.props['aria-labelledby'], 'guest-incident-type-heading');
+
+  const radios = h.find('input').filter(node => node.props.type === 'radio');
+  assert.equal(radios.length, 5);
+  assert.equal(radios.every(node => node.props.name === 'guest-incident-type' && node.props.checked === false), true);
+  assert.equal(radios.every(node => (node.props.className ?? '').includes('border-[#667085]')), true);
+  assert.equal(h.find('label').some(node => (node.props.className ?? '').includes('has-[input:focus-visible]:outline-2')), true);
+
+  // Select each of the 5 options and confirm checked state updates exclusively.
+  for (const radio of radios) {
+    radio.props.onChange();
+    await h.flush();
+    const updated = h.find('input').filter(node => node.props.type === 'radio');
+    assert.deepEqual(updated.map(n => n.props.checked), updated.map(n => n.props.value === radio.props.value));
+  }
+
+  const submitBtn = h.button('Gửi báo cáo sự cố');
+  assert.equal(submitBtn.props.className.includes('bg-[#C43B00]'), true);
+  assert.equal(submitBtn.props.className.includes('text-white'), true);
+  assert.equal(h.text().replace(/\s+/g, ' ').includes('Bộ phận vận hành của Locker LKR-A'), true);
+  assert.equal(h.find('p').some(n => (n.props.className ?? '').includes('text-[#595959]')), true);
+  h.unmount();
+});
+
+test('guest incident lookup links errors via stable aria-describedby, uses #B42318 contrast, clears link on edit, and focuses first invalid field', async () => {
+  const h = await flow();
+  h.find('WelcomeScreen')[0].props.onLookup();
+  await h.flush();
+
+  const focused = [];
+  const inputsBefore = h.find('Input');
+  assert.equal(inputsBefore[0].props['aria-describedby'], undefined);
+  assert.equal(inputsBefore[1].props['aria-describedby'], undefined);
+  // Pre-mounted polite live regions exist before submit/error so Enter inside a focused field announces cleanly.
+  assert.equal(h.find('p').find(n => n.props.id === 'lookup-reference-error')?.props['aria-live'], 'polite');
+  assert.equal(h.find('p').find(n => n.props.id === 'lookup-token-error')?.props['aria-live'], 'polite');
+
+  inputsBefore[0].props.ref.current = {
+    focus: () => {
+      assert.equal(h.find('TextField')[0].props.isInvalid, true);
+      assert.equal(h.find('Input')[0].props['aria-describedby'], 'lookup-reference-error');
+      focused.push('ref');
+    },
+  };
+  inputsBefore[1].props.ref.current = {
+    focus: () => {
+      assert.equal(h.find('TextField')[1].props.isInvalid, true);
+      assert.equal(h.find('Input')[1].props['aria-describedby'], 'lookup-token-error');
+      focused.push('token');
+    },
+  };
+
+  void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  // Must not move focus synchronously before React commits aria-invalid and aria-describedby.
+  assert.deepEqual(focused, []);
+  await h.flush();
+
+  assert.deepEqual(focused, ['ref']);
+  const inputsInvalid = h.find('Input');
+  assert.equal(inputsInvalid[0].props['aria-describedby'], 'lookup-reference-error');
+  assert.equal(inputsInvalid[1].props['aria-describedby'], 'lookup-token-error');
+
+  const refErrNode = h.find('p').find(n => n.props.id === 'lookup-reference-error');
+  const tokenErrNode = h.find('p').find(n => n.props.id === 'lookup-token-error');
+  assert.equal(refErrNode?.props.className.includes('text-[#B42318]'), true);
+  assert.equal(tokenErrNode?.props.className.includes('text-[#B42318]'), true);
+
+  // Typing a reference updates error link and focuses token input after commit if token is still empty.
+  h.find('TextField')[0].props.onChange('INC-1234ABCD');
+  await h.flush();
+  const inputsHalf = h.find('Input');
+  assert.equal(inputsHalf[0].props['aria-describedby'], undefined);
+  assert.equal(inputsHalf[1].props['aria-describedby'], 'lookup-token-error');
+  void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(focused, ['ref']);
+  await h.flush();
+  assert.deepEqual(focused, ['ref', 'token']);
+
+  // Leave lookup ("Quay lại") and reopen it -> first empty submit after reopen must still focus.
+  h.find('AppHeader')[0].props.goBack();
+  await h.flush();
+  h.find('WelcomeScreen')[0].props.onLookup();
+  await h.flush();
+  const inputsReopened = h.find('Input');
+  inputsReopened[0].props.ref.current = {
+    focus: () => {
+      assert.equal(h.find('TextField')[0].props.isInvalid, true);
+      assert.equal(h.find('Input')[0].props['aria-describedby'], 'lookup-reference-error');
+      focused.push('reopen-ref');
+    },
+  };
+  void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(focused, ['ref', 'token']);
+  await h.flush();
+  assert.deepEqual(focused, ['ref', 'token', 'reopen-ref']);
 
   h.unmount();
 });

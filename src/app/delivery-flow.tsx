@@ -11,8 +11,6 @@ import {
   Label,
   Link,
   REGEXP_ONLY_DIGITS,
-  Radio,
-  RadioGroup,
   Spinner,
   TextArea,
   TextField,
@@ -130,7 +128,7 @@ const normalizePickupCode = (value: string) =>
 const PRIMARY_BUTTON_CLASS =
   "h-14 rounded-2xl bg-[#ff5b16] text-base font-semibold text-white shadow-[0_12px_28px_rgba(255,91,22,.24)]";
 const LOOKUP_BUTTON_CLASS =
-  "h-14 rounded-2xl bg-[#C43B00] text-base font-semibold text-white shadow-[0_12px_28px_rgba(196,59,0,.24)]";
+  "h-14 rounded-2xl bg-[#C43B00] text-base font-semibold text-white [--button-bg:#C43B00] [--button-bg-hover:#A63200] [--button-bg-pressed:#8F2B00] [--button-fg:#FFFFFF] shadow-[0_12px_28px_rgba(196,59,0,.24)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#172033]";
 const SECONDARY_BUTTON_CLASS =
   "h-12 rounded-2xl border border-[#f1ded1] bg-white text-base font-semibold text-[#172033]";
 const SURFACE_CARD_CLASS =
@@ -639,6 +637,11 @@ export function DeliveryFlow() {
   const [lookupError, setLookupError] = useState("");
   const [isLookingUpIncident, setIsLookingUpIncident] = useState(false);
   const lookupRun = useRef(0);
+  const lookupReferenceInputRef = useRef<HTMLInputElement>(null);
+  const lookupTokenInputRef = useRef<HTMLInputElement>(null);
+  const [pendingLookupFocus, setPendingLookupFocus] = useState<{ target: "reference" | "token"; seq: number } | null>(null);
+  const nextLookupFocusSeq = useRef(0);
+  const handledLookupFocusSeq = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const deliverySessionRef = useRef<DeliverySession | null>(null);
@@ -1011,6 +1014,7 @@ export function DeliveryFlow() {
     setLookupToken("");
     setLookupReferenceError("");
     setLookupTokenError("");
+    setPendingLookupFocus(null);
     invalidateIncidentLookup();
   };
 
@@ -1181,6 +1185,10 @@ export function DeliveryFlow() {
       setLookupError("");
       setLookupResult(null);
       setVerifiedLookupPair(null);
+      setPendingLookupFocus({
+        target: missingReference ? "reference" : "token",
+        seq: ++nextLookupFocusSeq.current,
+      });
       return;
     }
     setLookupReferenceError("");
@@ -1221,6 +1229,17 @@ export function DeliveryFlow() {
     }
   };
 
+  useEffect(() => {
+    if (screen !== "incident-lookup" || !pendingLookupFocus) return;
+    if (handledLookupFocusSeq.current === pendingLookupFocus.seq) return;
+    handledLookupFocusSeq.current = pendingLookupFocus.seq;
+    const targetRef =
+      pendingLookupFocus.target === "reference"
+        ? lookupReferenceInputRef
+        : lookupTokenInputRef;
+    targetRef.current?.focus();
+  }, [pendingLookupFocus, screen]);
+
   const openIncidentLookup = (prefillReference?: string, prefillToken?: string) => {
     const ref = (prefillReference ?? incidentReference ?? "").trim().toUpperCase();
     const token = (prefillToken ?? incidentLookupToken ?? "").trim();
@@ -1228,6 +1247,7 @@ export function DeliveryFlow() {
     setLookupToken(token);
     setLookupReferenceError("");
     setLookupTokenError("");
+    setPendingLookupFocus(null);
     invalidateIncidentLookup();
     setScreen("incident-lookup");
     if (ref && (token || incidentSession?.token)) {
@@ -2150,34 +2170,40 @@ export function DeliveryFlow() {
           <Form className="flex flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); void submitIncident(); }}>
             <div className="mb-5">
               <h1 className="text-[1.75rem] font-bold tracking-[-0.045em] text-[#172033]">Báo sự cố tại tủ</h1>
-              <p className="mt-1 text-sm leading-6 text-muted">Bộ phận vận hành của Locker {lockerCode} sẽ nhận và xử lý báo cáo này.</p>
+              <p className="mt-1 text-sm leading-6 text-[#595959]">Bộ phận vận hành của Locker {lockerCode} sẽ nhận và xử lý báo cáo này.</p>
             </div>
 
             <Card className={`gap-0 p-0 ${SURFACE_CARD_CLASS}`}>
               <Card.Content className="p-4">
-                <RadioGroup
-                  aria-label="Loại sự cố"
-                  className="gap-2"
-                  value={incidentType}
-                  onChange={(value) => { setIncidentType(value as GuestIncidentType); setIncidentError(""); }}
-                >
-                  <Label className="mb-1 font-semibold text-[#303747]">Loại sự cố</Label>
-                  {INCIDENT_TYPES.map((item) => (
-                    <Radio
-                      className="w-full rounded-2xl border border-[#f1e6de] px-3 py-3 has-[[data-selected=true]]:border-[#ff5b16] has-[[data-selected=true]]:bg-[#fff5ed]"
-                      key={item.value}
-                      value={item.value}
-                    >
-                      <Radio.Content>
-                        <Radio.Control>
-                          <Radio.Indicator />
-                        </Radio.Control>
-                        <Label className="font-semibold text-[#172033]">{item.label}</Label>
-                      </Radio.Content>
-                      <Description className="text-xs">{item.hint}</Description>
-                    </Radio>
-                  ))}
-                </RadioGroup>
+                <div aria-labelledby="guest-incident-type-heading" className="flex flex-col gap-2" role="radiogroup">
+                  <span className="mb-1 text-sm font-semibold text-[#303747]" id="guest-incident-type-heading">Loại sự cố</span>
+                  {INCIDENT_TYPES.map((item) => {
+                    const isSelected = incidentType === item.value;
+                    return (
+                      <label
+                        key={item.value}
+                        className={`flex w-full cursor-pointer flex-col gap-1 rounded-2xl border px-3 py-3 transition-colors has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-[#0068CC] ${
+                          isSelected
+                            ? "border-[#ff5b16] bg-[#fff5ed]"
+                            : "border-[#f1e6de] bg-white"
+                        }`}
+                      >
+                        <span className="flex items-start gap-3">
+                          <input
+                            checked={isSelected}
+                            className="mt-0.5 size-4 shrink-0 appearance-none rounded-full border border-[#667085] bg-white checked:border-[5px] checked:border-[#C43B00] focus-visible:outline-none"
+                            name="guest-incident-type"
+                            type="radio"
+                            value={item.value}
+                            onChange={() => { setIncidentType(item.value); setIncidentError(""); }}
+                          />
+                          <span className="text-sm font-semibold text-[#172033]">{item.label}</span>
+                        </span>
+                        <span className="pl-7 text-xs text-[#595959]">{item.hint}</span>
+                      </label>
+                    );
+                  })}
+                </div>
               </Card.Content>
             </Card>
 
@@ -2191,7 +2217,7 @@ export function DeliveryFlow() {
                 >
                   <Label className="font-semibold text-[#303747]">Mô tả sự cố</Label>
                   <TextArea className="mt-2 min-h-28 rounded-xl" placeholder="Ví dụ: Ngăn A03 không mở sau khi bấm mở, cửa vẫn khóa." rows={4} />
-                  <Description className="mt-1 text-xs">{incidentDescription.trim().length}/{INCIDENT_DESCRIPTION_MAX} ký tự</Description>
+                  <Description className="mt-1 text-xs [--muted:#595959] text-[#595959]">{incidentDescription.trim().length}/{INCIDENT_DESCRIPTION_MAX} ký tự</Description>
                 </TextField>
               </Card.Content>
             </Card>
@@ -2221,7 +2247,7 @@ export function DeliveryFlow() {
             {incidentSessionExpired ? <Button className="mt-3" variant="outline" onPress={reset}>Về trang đầu để báo sự cố tại tủ</Button> : null}
 
             <div className="mt-auto space-y-3 pt-6">
-              <Button fullWidth className={PRIMARY_BUTTON_CLASS} isPending={isSubmittingIncident} size="lg" type="submit">
+              <Button fullWidth className={LOOKUP_BUTTON_CLASS} isPending={isSubmittingIncident} size="lg" type="submit">
                 {isSubmittingIncident ? <><Spinner color="current" size="sm" /> Đang gửi báo cáo...</> : "Gửi báo cáo sự cố"}
               </Button>
               <Button fullWidth className={SECONDARY_BUTTON_CLASS} size="lg" variant="outline" onPress={() => setScreen(incidentOrigin)}>Quay lại</Button>
@@ -2295,7 +2321,7 @@ export function DeliveryFlow() {
           <div className="flex flex-1 flex-col">
             <div className="mb-4">
               <h1 className="text-[1.75rem] font-bold tracking-[-0.045em] text-[#172033]">Tra cứu trạng thái sự cố</h1>
-              <p className="mt-1 text-sm leading-6 text-muted">
+              <p className="mt-1 text-sm leading-6 text-[#595959]">
                 Nhập đủ mã tham chiếu (INC-...) và mã tra cứu bảo mật được cấp khi gửi báo cáo (bắt buộc cả hai mã khi tra cứu bằng tay).
               </p>
             </div>
@@ -2318,10 +2344,19 @@ export function DeliveryFlow() {
                 }}
               >
                 <Label className="font-semibold text-[#303747]">Mã tham chiếu sự cố (INC-...)</Label>
-                <Input className="mt-1.5 rounded-xl font-mono uppercase" placeholder="Ví dụ: INC-1234ABCD" />
-                {lookupReferenceError ? (
-                  <p className="mt-1 text-xs font-medium text-[#e5484d]">{lookupReferenceError}</p>
-                ) : null}
+                <Input
+                  aria-describedby={lookupReferenceError ? "lookup-reference-error" : undefined}
+                  className="mt-1.5 rounded-xl font-mono uppercase"
+                  placeholder="Ví dụ: INC-1234ABCD"
+                  ref={lookupReferenceInputRef}
+                />
+                <p
+                  aria-live="polite"
+                  className={lookupReferenceError ? "mt-1 text-xs font-medium text-[#B42318]" : "sr-only"}
+                  id="lookup-reference-error"
+                >
+                  {lookupReferenceError}
+                </p>
               </TextField>
               <TextField
                 className="w-full"
@@ -2334,10 +2369,19 @@ export function DeliveryFlow() {
                 }}
               >
                 <Label className="font-semibold text-[#303747]">Mã tra cứu bảo mật</Label>
-                <Input className="mt-1.5 rounded-xl font-mono" placeholder="Dán mã tra cứu được cấp khi gửi báo cáo" />
-                {lookupTokenError ? (
-                  <p className="mt-1 text-xs font-medium text-[#e5484d]">{lookupTokenError}</p>
-                ) : null}
+                <Input
+                  aria-describedby={lookupTokenError ? "lookup-token-error" : undefined}
+                  className="mt-1.5 rounded-xl font-mono"
+                  placeholder="Dán mã tra cứu được cấp khi gửi báo cáo"
+                  ref={lookupTokenInputRef}
+                />
+                <p
+                  aria-live="polite"
+                  className={lookupTokenError ? "mt-1 text-xs font-medium text-[#B42318]" : "sr-only"}
+                  id="lookup-token-error"
+                >
+                  {lookupTokenError}
+                </p>
               </TextField>
               <Button fullWidth className={LOOKUP_BUTTON_CLASS} isPending={isLookingUpIncident} size="lg" type="submit">
                 {isLookingUpIncident ? <><Spinner color="current" size="sm" /> Đang tra cứu...</> : "Tra cứu trạng thái"}
