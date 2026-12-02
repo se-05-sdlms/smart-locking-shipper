@@ -184,7 +184,6 @@ export type GuestIncidentRequest = {
   description: string;
   deliveryRequestId?: string;
   returnRequestId?: string;
-  category?: string;
   contactPhone?: string;
   contactName?: string;
 };
@@ -229,16 +228,15 @@ export const reportGuestIncident = (body: GuestIncidentRequest, guestSessionToke
 
 export const getGuestIncidentStatus = (
   referenceCode: string,
-  lockerCode?: string,
   lookupToken?: string,
   guestSessionToken?: string,
 ) => {
   const ref = encodeURIComponent(referenceCode.trim().toUpperCase());
-  const query = lockerCode?.trim() ? `?lockerCode=${encodeURIComponent(lockerCode.trim())}` : "";
-  const headers: Record<string, string> = {};
-  if (lookupToken?.trim()) headers["X-Incident-Lookup-Token"] = lookupToken.trim();
-  if (guestSessionToken?.trim()) headers["X-Guest-Session-Token"] = guestSessionToken.trim();
-  return request<GuestIncidentStatusDetail>(`/incidents/guest/${ref}${query}`, {
+  const headers = {
+    ...(lookupToken?.trim() ? { "X-Incident-Lookup-Token": lookupToken.trim() } : {}),
+    ...(guestSessionToken?.trim() ? { "X-Guest-Session-Token": guestSessionToken.trim() } : {}),
+  };
+  return request<GuestIncidentStatusDetail>(`/incidents/guest/${ref}`, {
     method: "GET",
     ...(Object.keys(headers).length > 0 ? { headers } : {}),
   });

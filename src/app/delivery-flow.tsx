@@ -140,48 +140,22 @@ function getGuestIncidentSummary(detail: GuestIncidentStatusDetail): {
   etaLine: string | null;
   tone: "warning" | "success" | "danger";
 } {
+  const summary = (
+    statusLabel: string,
+    nextStepLabel: string,
+    tone: "warning" | "success" | "danger" = "warning",
+    etaLine: string | null = null,
+  ) => ({ statusLabel, nextStepLabel, etaLine, tone });
+
   const isAcknowledged = detail.status !== 0;
   const resolved = detail.status === 2 || detail.workflowStage === 8;
   const escalated = detail.status === 3 || detail.workflowStage === 7;
-  if (resolved) {
-    return {
-      statusLabel: "Đã giải quyết",
-      nextStepLabel: "Sự cố đã được đóng",
-      etaLine: null,
-      tone: "success",
-    };
-  }
-  if (escalated) {
-    return {
-      statusLabel: "Đã chuyển cấp quản trị",
-      nextStepLabel: "Bộ phận quản trị đang xử lý",
-      etaLine: null,
-      tone: "danger",
-    };
-  }
-  if (!isAcknowledged) {
-    return {
-      statusLabel: "Đã gửi báo cáo",
-      nextStepLabel: "Nhân viên vận hành sẽ tiếp nhận",
-      etaLine: null,
-      tone: "warning",
-    };
-  }
-  if (detail.workflowStage === 6) {
-    return {
-      statusLabel: "Đang chờ bảo trì",
-      nextStepLabel: "Chờ kỹ thuật viên xử lý bảo trì",
-      etaLine: null,
-      tone: "warning",
-    };
-  }
+  if (resolved) return summary("Đã giải quyết", "Sự cố đã được đóng", "success");
+  if (escalated) return summary("Đã chuyển cấp quản trị", "Bộ phận quản trị đang xử lý", "danger");
+  if (!isAcknowledged) return summary("Đã gửi báo cáo", "Nhân viên vận hành sẽ tiếp nhận");
+  if (detail.workflowStage === 6) return summary("Đang chờ bảo trì", "Chờ kỹ thuật viên xử lý bảo trì");
   if (detail.workflowStage === 5 && (!detail.activeDispatch || detail.activeDispatch.status === 2)) {
-    return {
-      statusLabel: "Nhân viên đã có mặt tại tủ",
-      nextStepLabel: "Nhân viên kiểm tra tại tủ",
-      etaLine: null,
-      tone: "success",
-    };
+    return summary("Nhân viên đã có mặt tại tủ", "Nhân viên kiểm tra tại tủ", "success");
   }
   if (detail.workflowStage === 4 && (!detail.activeDispatch || detail.activeDispatch.status === 1)) {
     const etaDate = detail.activeDispatch?.estimatedArrivalAt
@@ -191,35 +165,18 @@ function getGuestIncidentSummary(detail: GuestIncidentStatusDetail): {
       etaDate && !Number.isNaN(etaDate.getTime())
         ? new Intl.DateTimeFormat("vi-VN", { timeStyle: "short" }).format(etaDate)
         : null;
-    return {
-      statusLabel: "Nhân viên đang đến tủ",
-      nextStepLabel: "Nhân viên kiểm tra tại tủ",
-      etaLine: eta ? `Dự kiến đến lúc ${eta}` : "Chưa có giờ đến dự kiến",
-      tone: "warning",
-    };
+    return summary(
+      "Nhân viên đang đến tủ",
+      "Nhân viên kiểm tra tại tủ",
+      "warning",
+      eta ? `Dự kiến đến lúc ${eta}` : "Chưa có giờ đến dự kiến",
+    );
   }
   if (detail.workflowStage === 3 || detail.activeDispatch?.status === 0) {
-    return {
-      statusLabel: "Đã xếp lịch kiểm tra tại tủ",
-      nextStepLabel: "Chờ nhân viên xuất phát đến tủ",
-      etaLine: null,
-      tone: "warning",
-    };
+    return summary("Đã xếp lịch kiểm tra tại tủ", "Chờ nhân viên xuất phát đến tủ");
   }
-  if (detail.workflowStage === 2) {
-    return {
-      statusLabel: "Đang xử lý từ xa",
-      nextStepLabel: "Chờ kết quả xử lý",
-      etaLine: null,
-      tone: "warning",
-    };
-  }
-  return {
-    statusLabel: "Nhân viên vận hành đã tiếp nhận",
-    nextStepLabel: "Đang kiểm tra sự cố",
-    etaLine: null,
-    tone: "warning",
-  };
+  if (detail.workflowStage === 2) return summary("Đang xử lý từ xa", "Chờ kết quả xử lý");
+  return summary("Nhân viên vận hành đã tiếp nhận", "Đang kiểm tra sự cố");
 }
 
 function CountdownRing({
@@ -372,7 +329,7 @@ function WelcomeScreen({
   onSend: () => void;
   onReceive: () => void;
   onReport: () => void;
-  onLookup?: () => void;
+  onLookup: () => void;
 }) {
   return (
     <main className="welcome-screen relative isolate flex min-h-dvh flex-col overflow-hidden bg-[#fff4ea] text-[#172033]">
@@ -437,16 +394,14 @@ function WelcomeScreen({
           >
             <TriangleExclamation className="size-4" /> Báo sự cố tại tủ
           </Button>
-          {onLookup ? (
-            <Button
-              className="h-11 text-sm font-semibold text-white/95 drop-shadow-[0_1px_6px_rgba(0,0,0,.45)]"
-              size="sm"
-              variant="ghost"
-              onPress={onLookup}
-            >
-              <Clock className="size-4" /> Tra cứu sự cố
-            </Button>
-          ) : null}
+          <Button
+            className="h-11 text-sm font-semibold text-white/95 drop-shadow-[0_1px_6px_rgba(0,0,0,.45)]"
+            size="sm"
+            variant="ghost"
+            onPress={onLookup}
+          >
+            <Clock className="size-4" /> Tra cứu sự cố
+          </Button>
         </div>
       </div>
     </main>
@@ -633,15 +588,12 @@ export function DeliveryFlow() {
   const [lookupReferenceError, setLookupReferenceError] = useState("");
   const [lookupTokenError, setLookupTokenError] = useState("");
   const [lookupResult, setLookupResult] = useState<GuestIncidentStatusDetail | null>(null);
-  const [verifiedLookupPair, setVerifiedLookupPair] = useState<{ reference: string; token: string; guestSessionToken?: string } | null>(null);
   const [lookupError, setLookupError] = useState("");
   const [isLookingUpIncident, setIsLookingUpIncident] = useState(false);
   const lookupRun = useRef(0);
   const lookupReferenceInputRef = useRef<HTMLInputElement>(null);
   const lookupTokenInputRef = useRef<HTMLInputElement>(null);
-  const [pendingLookupFocus, setPendingLookupFocus] = useState<{ target: "reference" | "token"; seq: number } | null>(null);
-  const nextLookupFocusSeq = useRef(0);
-  const handledLookupFocusSeq = useRef(0);
+  const [pendingLookupFocus, setPendingLookupFocus] = useState<{ target: "reference" | "token" } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const deliverySessionRef = useRef<DeliverySession | null>(null);
@@ -1164,7 +1116,6 @@ export function DeliveryFlow() {
     setIsLookingUpIncident(false);
     setLookupError("");
     setLookupResult(null);
-    setVerifiedLookupPair(null);
   };
 
   const performIncidentLookup = async (reference: string, tokenOverride?: string, sessionTokenOverride?: string) => {
@@ -1173,48 +1124,31 @@ export function DeliveryFlow() {
     const activeSessionToken = sessionTokenOverride ?? incidentSession?.token;
     const missingReference = !cleaned;
     const missingToken = !token && !activeSessionToken;
-    const run = ++lookupRun.current;
+    invalidateIncidentLookup();
+    const run = lookupRun.current;
     if (missingReference || missingToken) {
-      setIsLookingUpIncident(false);
       setLookupReferenceError(
         missingReference ? "Vui lòng nhập mã tham chiếu (ví dụ: INC-1234ABCD)." : "",
       );
       setLookupTokenError(
         missingToken ? "Vui lòng nhập mã tra cứu bảo mật được cấp khi gửi báo cáo." : "",
       );
-      setLookupError("");
-      setLookupResult(null);
-      setVerifiedLookupPair(null);
-      setPendingLookupFocus({
-        target: missingReference ? "reference" : "token",
-        seq: ++nextLookupFocusSeq.current,
-      });
+      setPendingLookupFocus({ target: missingReference ? "reference" : "token" });
       return;
     }
     setLookupReferenceError("");
     setLookupTokenError("");
-    setLookupError("");
-    setLookupResult(null);
-    setVerifiedLookupPair(null);
     setIsLookingUpIncident(true);
     try {
       const detail = await getGuestIncidentStatus(
         cleaned,
-        undefined,
         token || undefined,
         activeSessionToken,
       );
       if (run !== lookupRun.current) return;
       setLookupResult(detail);
-      setVerifiedLookupPair({
-        reference: detail.referenceCode || cleaned,
-        token,
-        guestSessionToken: activeSessionToken,
-      });
     } catch (error) {
       if (run !== lookupRun.current) return;
-      setLookupResult(null);
-      setVerifiedLookupPair(null);
       setLookupError(
         error instanceof DeliveryApiError && [401, 403, 404].includes(error.status)
           ? "Kiểm tra lại cả hai mã được cấp khi gửi báo cáo rồi thử lại."
@@ -1231,8 +1165,6 @@ export function DeliveryFlow() {
 
   useEffect(() => {
     if (screen !== "incident-lookup" || !pendingLookupFocus) return;
-    if (handledLookupFocusSeq.current === pendingLookupFocus.seq) return;
-    handledLookupFocusSeq.current = pendingLookupFocus.seq;
     const targetRef =
       pendingLookupFocus.target === "reference"
         ? lookupReferenceInputRef
@@ -2442,24 +2374,16 @@ export function DeliveryFlow() {
                   </Card.Content>
                 </Card>
 
-                {verifiedLookupPair ? (
-                  <Button
-                    fullWidth
-                    className={SECONDARY_BUTTON_CLASS}
-                    isPending={isLookingUpIncident}
-                    size="md"
-                    variant="outline"
-                    onPress={() =>
-                      void performIncidentLookup(
-                        verifiedLookupPair.reference,
-                        verifiedLookupPair.token,
-                        verifiedLookupPair.guestSessionToken,
-                      )
-                    }
-                  >
-                    Làm mới trạng thái
-                  </Button>
-                ) : null}
+                <Button
+                  fullWidth
+                  className={SECONDARY_BUTTON_CLASS}
+                  isPending={isLookingUpIncident}
+                  size="md"
+                  variant="outline"
+                  onPress={() => void performIncidentLookup(lookupResult.referenceCode || lookupReference)}
+                >
+                  Làm mới trạng thái
+                </Button>
               </div>
             ) : null}
 

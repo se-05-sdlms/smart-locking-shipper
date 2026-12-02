@@ -3,8 +3,28 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { harness, DeliveryApiError } from './helpers/flow-harness.mjs';
+import { harness, deferred, DeliveryApiError } from './helpers/flow-harness.mjs';
 const ts = createRequire(import.meta.url)('typescript');
+
+const incidentDetail = (overrides = {}) => ({
+  id: 'inc-1',
+  referenceCode: 'INC-1',
+  type: 'Compartment',
+  category: 'CannotOpenCompartment',
+  status: 1,
+  workflowStage: 3,
+  title: 'Ngăn A01 kẹt',
+  lockerCode: 'LKR-A',
+  lockerAddress: 'Sảnh A',
+  compartmentCode: 'A01',
+  resolutionSummary: null,
+  createdAt: '2026-11-28T09:00:00Z',
+  updatedAt: '2026-11-28T09:02:00Z',
+  resolvedAt: null,
+  activeDispatch: null,
+  timeline: [{ actionType: 'Created', notes: 'Hệ thống đã nhận báo cáo.', createdAt: '2026-11-28T09:00:00Z' }],
+  ...overrides,
+});
 
 function apiHarness(status = 200, apiBaseUrl) {
   const calls = [], compiled = { exports: {} };
@@ -117,10 +137,10 @@ for (const status of [401, 410]) {
   });
 }
 
-test('getGuestIncidentStatus queries public guest lookup endpoint with reference code, locker, and lookup token header', async () => {
+test('getGuestIncidentStatus queries public guest lookup endpoint with reference code and token headers', async () => {
   const h = apiHarness(200, 'https://api.example.test/api/');
-  await h.api.getGuestIncidentStatus('inc-1234abcd', 'LK-01', 'TOKEN-1234', 'SESSION-5678');
-  assert.equal(h.calls[0][0], 'https://api.example.test/api/incidents/guest/INC-1234ABCD?lockerCode=LK-01');
+  await h.api.getGuestIncidentStatus('inc-1234abcd', 'TOKEN-1234', 'SESSION-5678');
+  assert.equal(h.calls[0][0], 'https://api.example.test/api/incidents/guest/INC-1234ABCD');
   assert.equal(h.calls[0][1].headers['X-Incident-Lookup-Token'], 'TOKEN-1234');
   assert.equal(h.calls[0][1].headers['X-Guest-Session-Token'], 'SESSION-5678');
 });
@@ -157,31 +177,13 @@ test('guest incident lookup requires lookup token or session and renders status/
 
 test('guest incident lookup shows inline errors under empty fields and clears stale result on wrong pair', async () => {
   let rejectNext = false;
-  const h = await flow();
   // Seed a valid lookup first, then submit empty and wrong-pair inputs
   const hErr = harness(true, {
     search: '?screen=incident-lookup',
     api: {
       getGuestIncidentStatus: async (ref) => {
         if (rejectNext) throw new DeliveryApiError('Not found', 404);
-        return {
-          id: 'inc-1',
-          referenceCode: ref,
-          type: 'Compartment',
-          category: 'CannotOpenCompartment',
-          status: 1,
-          workflowStage: 3,
-          title: 'Ngăn kẹt',
-          lockerCode: 'LKR-A',
-          lockerAddress: 'Sảnh A',
-          compartmentCode: 'A01',
-          resolutionSummary: null,
-          createdAt: '2026-11-28T09:00:00Z',
-          updatedAt: '2026-11-28T09:02:00Z',
-          resolvedAt: null,
-          activeDispatch: null,
-          timeline: [{ actionType: 'Created', notes: 'Hệ thống đã nhận báo cáo.', createdAt: '2026-11-28T09:00:00Z' }],
-        };
+        return incidentDetail({ referenceCode: ref, title: 'Ngăn kẹt' });
       },
     },
   });
@@ -214,7 +216,6 @@ test('guest incident lookup shows inline errors under empty fields and clears st
   assert.equal(hErr.text().includes('INC-VALID1'), false);
   assert.equal(hErr.find('ApiErrorCard').some(node => String(node.props.message) === 'Kiểm tra lại cả hai mã được cấp khi gửi báo cáo rồi thử lại.'), true);
 
-  h.unmount();
   hErr.unmount();
 });
 
@@ -244,78 +245,26 @@ test('guest incident lookup can be opened independently without a locker QR and 
 
 test('guest incident lookup renders open, queued, en-route without ETA, and on-site summary/next-step and refreshes actively', async () => {
   const payloads = [
-    {
-      id: 'inc-1',
+    incidentDetail({ referenceCode: 'INC-REFRESH1', status: 0, workflowStage: 0, updatedAt: '2026-11-28T09:00:00Z' }),
+    incidentDetail({
       referenceCode: 'INC-REFRESH1',
-      type: 'Compartment',
-      category: 'CannotOpenCompartment',
-      status: 0,
-      workflowStage: 0,
-      title: 'Ngăn A01 kẹt',
-      lockerCode: 'LKR-A',
-      lockerAddress: 'Sảnh A',
-      compartmentCode: 'A01',
-      resolutionSummary: null,
-      createdAt: '2026-11-28T09:00:00Z',
-      updatedAt: '2026-11-28T09:00:00Z',
-      resolvedAt: null,
-      activeDispatch: null,
-      timeline: [{ actionType: 'Created', notes: 'Hệ thống đã nhận báo cáo.', createdAt: '2026-11-28T09:00:00Z' }],
-    },
-    {
-      id: 'inc-1',
-      referenceCode: 'INC-REFRESH1',
-      type: 'Compartment',
-      category: 'CannotOpenCompartment',
-      status: 1,
-      workflowStage: 3,
-      title: 'Ngăn A01 kẹt',
-      lockerCode: 'LKR-A',
-      lockerAddress: 'Sảnh A',
-      compartmentCode: 'A01',
-      resolutionSummary: null,
-      createdAt: '2026-11-28T09:00:00Z',
-      updatedAt: '2026-11-28T09:02:00Z',
-      resolvedAt: null,
-      activeDispatch: { id: 'disp-1', status: 0, operatorUserId: null, operatorName: null, estimatedMinutes: null, estimatedArrivalAt: null, departedAt: null, arrivedAt: null, affectedIncidentCount: 0 },
+      activeDispatch: { status: 0, estimatedArrivalAt: null },
       timeline: [{ actionType: 'SiteVisitRequested', notes: 'Đã xếp lịch kiểm tra.', createdAt: '2026-11-28T09:02:00Z' }],
-    },
-    {
-      id: 'inc-1',
+    }),
+    incidentDetail({
       referenceCode: 'INC-REFRESH1',
-      type: 'Compartment',
-      category: 'CannotOpenCompartment',
-      status: 1,
       workflowStage: 4,
-      title: 'Ngăn A01 kẹt',
-      lockerCode: 'LKR-A',
-      lockerAddress: 'Sảnh A',
-      compartmentCode: 'A01',
-      resolutionSummary: null,
-      createdAt: '2026-11-28T09:00:00Z',
       updatedAt: '2026-11-28T09:10:00Z',
-      resolvedAt: null,
-      activeDispatch: { id: 'disp-1', status: 1, operatorUserId: null, operatorName: null, estimatedMinutes: null, estimatedArrivalAt: null, departedAt: '2026-11-28T09:10:00Z', arrivedAt: null, affectedIncidentCount: 0 },
+      activeDispatch: { status: 1, estimatedArrivalAt: null },
       timeline: [{ actionType: 'OperatorEnRoute', notes: 'Đang di chuyển.', createdAt: '2026-11-28T09:10:00Z' }],
-    },
-    {
-      id: 'inc-1',
+    }),
+    incidentDetail({
       referenceCode: 'INC-REFRESH1',
-      type: 'Compartment',
-      category: 'CannotOpenCompartment',
-      status: 1,
       workflowStage: 5,
-      title: 'Ngăn A01 kẹt',
-      lockerCode: 'LKR-A',
-      lockerAddress: 'Sảnh A',
-      compartmentCode: 'A01',
-      resolutionSummary: null,
-      createdAt: '2026-11-28T09:00:00Z',
       updatedAt: '2026-11-28T09:20:00Z',
-      resolvedAt: null,
-      activeDispatch: { id: 'disp-1', status: 2, operatorUserId: null, operatorName: null, estimatedMinutes: null, estimatedArrivalAt: null, departedAt: '2026-11-28T09:10:00Z', arrivedAt: '2026-11-28T09:20:00Z', affectedIncidentCount: 0 },
+      activeDispatch: { status: 2, estimatedArrivalAt: null },
       timeline: [{ actionType: 'OperatorOnSite', notes: 'Đã tới tủ.', createdAt: '2026-11-28T09:20:00Z' }],
-    },
+    }),
   ];
   const lookupCalls = [];
   const h = harness(true, {
@@ -354,7 +303,7 @@ test('guest incident lookup renders open, queued, en-route without ETA, and on-s
   h.button('Làm mới trạng thái').props.onPress();
   await h.flush();
   assert.equal(lookupCalls.length, 3);
-  assert.equal(lookupCalls[2][2], 'SECRET-TOKEN');
+  assert.equal(lookupCalls[2][1], 'SECRET-TOKEN');
   assert.equal(normalizedText().includes('Nhân viên đang đến tủ'), true);
   assert.equal(normalizedText().includes('Nhân viên kiểm tra tại tủ'), true);
   assert.equal(normalizedText().includes('Dự kiến đến lúc'), false);
@@ -371,36 +320,6 @@ test('guest incident lookup renders open, queued, en-route without ETA, and on-s
 });
 
 test('guest incident lookup hides stale card on either input edit, cancels overlapping/late responses & loading state, and refreshes only the verified pair', async () => {
-  const makeDeferred = () => {
-    let resolve;
-    let reject;
-    const promise = new Promise((res, rej) => {
-      resolve = res;
-      reject = rej;
-    });
-    return { promise, resolve, reject };
-  };
-  const makeDetail = (referenceCode, title, workflowStage = 3) => ({
-    id: `id-${referenceCode}`,
-    referenceCode,
-    type: 'Compartment',
-    category: 'CannotOpenCompartment',
-    status: 1,
-    workflowStage,
-    title,
-    lockerCode: 'LKR-A',
-    lockerAddress: 'Sảnh A',
-    compartmentCode: 'A01',
-    resolutionSummary: null,
-    createdAt: '2026-11-28T09:00:00Z',
-    updatedAt: '2026-11-28T09:10:00Z',
-    resolvedAt: null,
-    activeDispatch: workflowStage === 4
-      ? { id: 'disp-b', status: 1, operatorUserId: null, operatorName: null, estimatedMinutes: null, estimatedArrivalAt: null, departedAt: '2026-11-28T09:10:00Z', arrivedAt: null, affectedIncidentCount: 0 }
-      : { id: 'disp-a', status: 0, operatorUserId: null, operatorName: null, estimatedMinutes: null, estimatedArrivalAt: null, departedAt: null, arrivedAt: null, affectedIncidentCount: 0 },
-    timeline: [{ actionType: 'Created', notes: 'Hệ thống đã nhận báo cáo.', createdAt: '2026-11-28T09:00:00Z' }],
-  });
-
   const pending = [];
   const calls = [];
   const h = harness(true, {
@@ -408,7 +327,7 @@ test('guest incident lookup hides stale card on either input edit, cancels overl
     api: {
       getGuestIncidentStatus: (...args) => {
         calls.push(args);
-        const d = makeDeferred();
+        const d = deferred();
         pending.push(d);
         return d.promise;
       },
@@ -423,7 +342,7 @@ test('guest incident lookup hides stale card on either input edit, cancels overl
   await h.flush();
   void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
   await h.flush();
-  pending[0].resolve(makeDetail('INC-AAAA1111', 'Sự cố A ban đầu', 3));
+  pending[0].resolve(incidentDetail({ referenceCode: 'INC-AAAA1111', title: 'Sự cố A ban đầu', activeDispatch: { status: 0, estimatedArrivalAt: null } }));
   await h.flush();
   assert.equal(h.text().includes('INC-AAAA1111'), true);
   assert.equal(h.text().includes('Sự cố A ban đầu'), true);
@@ -441,7 +360,7 @@ test('guest incident lookup hides stale card on either input edit, cancels overl
   await h.flush();
   void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
   await h.flush();
-  pending[1].resolve(makeDetail('INC-AAAA1111', 'Sự cố A lần 2', 3));
+  pending[1].resolve(incidentDetail({ referenceCode: 'INC-AAAA1111', title: 'Sự cố A lần 2', activeDispatch: { status: 0, estimatedArrivalAt: null } }));
   await h.flush();
   assert.equal(h.text().includes('Sự cố A lần 2'), true);
 
@@ -480,7 +399,7 @@ test('guest incident lookup hides stale card on either input edit, cancels overl
   void h.find('Form')[0].props.onSubmit({ preventDefault() {} });
   await h.flush();
 
-  pending[4].resolve(makeDetail('INC-BBBB2222', 'Sự cố B hợp lệ', 4));
+  pending[4].resolve(incidentDetail({ referenceCode: 'INC-BBBB2222', title: 'Sự cố B hợp lệ', workflowStage: 4, activeDispatch: { status: 1, estimatedArrivalAt: null } }));
   await h.flush();
   assert.equal(h.text().includes('Sự cố B hợp lệ'), true);
   assert.equal(h.button('Tra cứu trạng thái').props.isPending, false);
@@ -495,8 +414,8 @@ test('guest incident lookup hides stale card on either input edit, cancels overl
   h.button('Làm mới trạng thái').props.onPress();
   await h.flush();
   assert.equal(calls.at(-1)[0], 'INC-BBBB2222');
-  assert.equal(calls.at(-1)[2], 'TOKEN-B');
-  pending[5].resolve(makeDetail('INC-BBBB2222', 'Sự cố B sau làm mới', 4));
+  assert.equal(calls.at(-1)[1], 'TOKEN-B');
+  pending[5].resolve(incidentDetail({ referenceCode: 'INC-BBBB2222', title: 'Sự cố B sau làm mới', workflowStage: 4, activeDispatch: { status: 1, estimatedArrivalAt: null } }));
   await h.flush();
   assert.equal(h.text().includes('Sự cố B sau làm mới'), true);
 
@@ -534,21 +453,12 @@ test('guest incident report uses native radio group with 5 options, clear focus 
 });
 
 test('guest incident lookup pre-mounts role="alert" live region, keeps focus on async error/retry, and avoids duplicate announcement', async () => {
-  const makeDeferred = () => {
-    let resolve;
-    let reject;
-    const promise = new Promise((res, rej) => {
-      resolve = res;
-      reject = rej;
-    });
-    return { promise, resolve, reject };
-  };
   const pending = [];
   const h = harness(true, {
     search: '?screen=incident-lookup',
     api: {
       getGuestIncidentStatus: () => {
-        const d = makeDeferred();
+        const d = deferred();
         pending.push(d);
         return d.promise;
       },
@@ -557,14 +467,6 @@ test('guest incident lookup pre-mounts role="alert" live region, keeps focus on 
   h.debounce();
   await h.flush();
 
-  const collectNodes = (node, acc = []) => {
-    if (Array.isArray(node)) node.forEach(item => collectNodes(item, acc));
-    else if (node && typeof node === 'object') {
-      acc.push(node);
-      collectNodes(node.props?.children, acc);
-    }
-    return acc;
-  };
   const findAlertRegion = () => h.find('div').find(node => node.props.id === 'lookup-error');
 
   // Pre-mounted alert region exists before any submit, with aria-atomic="true" and no redundant aria-live.
@@ -573,7 +475,7 @@ test('guest incident lookup pre-mounts role="alert" live region, keeps focus on 
   assert.equal(regionBefore?.props['aria-atomic'], 'true');
   assert.equal(regionBefore?.props['aria-live'], undefined);
   assert.equal(h.find('div').filter(node => node.props.role === 'alert').length, 1);
-  assert.equal(collectNodes(regionBefore?.props.children).some(node => node.type?.name === 'ApiErrorCard' || node.type === 'ApiErrorCard'), false);
+  assert.equal(h.nodes(regionBefore?.props.children).some(node => node.type?.name === 'ApiErrorCard' || node.type === 'ApiErrorCard'), false);
 
   const focused = [];
   const inputs = h.find('Input');
@@ -592,10 +494,10 @@ test('guest incident lookup pre-mounts role="alert" live region, keeps focus on 
 
   const expectedMessage = 'Kiểm tra lại cả hai mã được cấp khi gửi báo cáo rồi thử lại.';
   const regionAfterError = findAlertRegion();
-  const errorCards = collectNodes(regionAfterError?.props.children).filter(node => node.type?.name === 'ApiErrorCard');
+  const errorCards = h.nodes(regionAfterError?.props.children).filter(node => node.type?.name === 'ApiErrorCard');
   assert.equal(errorCards.length, 1);
   assert.equal(errorCards[0].props.message, expectedMessage);
-  const cardTree = collectNodes(errorCards[0].type(errorCards[0].props));
+  const cardTree = h.nodes(errorCards[0].type(errorCards[0].props));
   assert.equal(cardTree.find(node => node.type === 'TriangleExclamation')?.props['aria-hidden'], 'true');
   assert.equal(h.find('div').filter(node => node.props.role === 'alert').length, 1);
   assert.equal(cardTree.some(node => node.props['aria-live'] !== undefined || node.props.role === 'alert'), false);
@@ -611,7 +513,7 @@ test('guest incident lookup pre-mounts role="alert" live region, keeps focus on 
 
   pending[1].reject(new DeliveryApiError('Not found', 404, 'incident/not_found'));
   await h.flush();
-  assert.equal(collectNodes(findAlertRegion()?.props.children).find(node => node.type?.name === 'ApiErrorCard')?.props.message, expectedMessage);
+  assert.equal(h.nodes(findAlertRegion()?.props.children).find(node => node.type?.name === 'ApiErrorCard')?.props.message, expectedMessage);
   assert.deepEqual(focused, []);
 
   // 3. Clearing fields and submitting empty clears #lookup-error and focuses first invalid field instead.
