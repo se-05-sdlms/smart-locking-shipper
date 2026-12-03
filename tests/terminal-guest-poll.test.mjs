@@ -34,7 +34,7 @@ for (const [status, code] of [[401, undefined], [401, 'auth/invalid_guest_sessio
     for (let i = 0; i < 3; i++) { h.dispatch('visibilitychange'); h.dispatch('online'); h.debounce(); await h.flush(); }
     assert.equal(reads.length, 1); assert.deepEqual(mutations, []);
     h.button('Báo sự cố tại tủ').props.onPress(); await h.flush();
-    h.find('RadioGroup')[0].props.onChange('Other');
+    h.find('input').find(n => n.props.type === 'radio' && n.props.value === 'Other').props.onChange();
     h.find('TextField')[0].props.onChange('Không thể theo dõi yêu cầu giao hàng.'); await h.flush();
     h.find('Form')[0].props.onSubmit({ preventDefault() {} });
     const [body, token] = h.incidents[0].request;

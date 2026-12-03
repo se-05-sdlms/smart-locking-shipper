@@ -43,7 +43,7 @@ for (const screen of ['compartment', 'closing']) {
     h.dispatch('online'); h.dispatch('visibilitychange'); h.debounce(); h.tick(); await h.flush();
     assert.equal(reads.length, 1); assert.deepEqual(mutations, []);
     h.button('Báo sự cố tại tủ').props.onPress(); await h.flush();
-    h.find('RadioGroup')[0].props.onChange('Other');
+    h.find('input').find(n => n.props.type === 'radio' && n.props.value === 'Other').props.onChange();
     h.find('TextField')[0].props.onChange('Cần kiểm tra kiện hàng trong ngăn.'); await h.flush();
     h.find('Form')[0].props.onSubmit({ preventDefault() {} });
     assert.equal(h.incidents[0].request[1], undefined);
