@@ -246,3 +246,79 @@ export const getReturnPickup = (session: ReturnPickupSession) =>
   request<ReturnPickupSession>(`/return-pickup-sessions/${session.returnRequestId}`, {
     method: "GET", headers: { "X-Guest-Session-Token": session.guestSessionToken },
   });
+
+export type AuthUserSession = {
+  accessToken: string;
+  userId: string;
+  fullName: string;
+  phoneNumber: string;
+  email: string;
+  role: string;
+};
+
+export type IncomingReturnItem = {
+  id: string;
+  status: number | string;
+  senderName: string;
+  lockerId: string;
+  lockerCode: string;
+  lockerName: string;
+  lockerAddress: string;
+  compartmentCode: string | null;
+  imageUrl: string;
+  note: string | null;
+  pickupCode: string;
+  depositedAt: string | null;
+  pickedUpAt: string | null;
+};
+
+export const loginUser = (loginIdentifier: string, password: string) =>
+  request<AuthUserSession>("/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ loginIdentifier, password }),
+  });
+
+export const requestRegistrationOtp = (phoneNumber: string, email: string) =>
+  request<void>("/auth/registration-otp/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phoneNumber, email }),
+  });
+
+export const registerFreeUser = (payload: {
+  fullName: string;
+  phoneNumber: string;
+  email: string;
+  password: string;
+  otpCode: string;
+}) =>
+  request<AuthUserSession>("/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...payload,
+      registeredLockerId: null,
+      termsVersion: "v1.0",
+      privacyVersion: "v1.0",
+      consentedAt: new Date().toISOString(),
+    }),
+  });
+
+export const getIncomingReturns = (accessToken: string, lockerCode?: string) => {
+  const qs = lockerCode ? `?lockerCode=${encodeURIComponent(lockerCode)}` : "";
+  return request<IncomingReturnItem[]>(`/returns/incoming${qs}`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+};
+
+export const recipientOpenCompartment = (accessToken: string, id: string, scannedLockerCode: string) =>
+  request<{ returnRequestId: string; compartmentCode: string; accessEventId: string }>(`/returns/${id}:recipientOpenCompartment`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ scannedLockerCode }),
+  });

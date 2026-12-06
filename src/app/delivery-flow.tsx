@@ -58,6 +58,7 @@ import type {
   ReturnPickupSession,
 } from "./delivery-api";
 import { LockerSupport } from "./locker-support";
+import { RecipientPortal } from "./recipient-portal";
 import { MAX_WAYBILL_IMAGE_BYTES, validateWaybillFile } from "./waybill-validation";
 import { createSessionGenerationGate } from "./session-generation";
 import { useRecipientVerification } from "./use-recipient-verification";
@@ -333,6 +334,7 @@ function WelcomeScreen({
 }) {
   return (
     <main className="welcome-screen relative isolate flex min-h-dvh flex-col overflow-hidden bg-[#fff4ea] text-[#172033]">
+      <RecipientPortal />
       <Image
         alt=""
         className="object-cover object-center"
