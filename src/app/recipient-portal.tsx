@@ -40,6 +40,7 @@ export function RecipientPortal({ open, onOpenChange, hideTrigger = false }: Rec
   const [phoneNumber, setPhoneNumber] = useState("");
   const [email, setEmail] = useState("");
   const [otpCode, setOtpCode] = useState("");
+  const [acceptedConsent, setAcceptedConsent] = useState(false);
   const [authError, setAuthError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -71,8 +72,16 @@ export function RecipientPortal({ open, onOpenChange, hideTrigger = false }: Rec
     try {
       const data = await getIncomingReturns(token, urlLockerCode);
       setItems(data);
-    } catch {
-      // ignore
+    } catch (err) {
+      if (err instanceof DeliveryApiError && err.status === 401) {
+        localStorage.removeItem(STORAGE_KEY);
+        setSession(null);
+        setItems([]);
+        setAuthMode("login");
+        setAuthError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      } else {
+        setActionError(err instanceof DeliveryApiError ? err.message : "Không thể tải danh sách đơn.");
+      }
     } finally {
       setLoadingItems(false);
     }
@@ -389,8 +398,17 @@ export function RecipientPortal({ open, onOpenChange, hideTrigger = false }: Rec
                   <Label>Mật khẩu</Label>
                   <Input type="password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} />
                 </TextField>
+                <label className="flex cursor-pointer items-start gap-2.5 text-xs text-muted">
+                  <input
+                    type="checkbox"
+                    checked={acceptedConsent}
+                    onChange={(e) => setAcceptedConsent(e.target.checked)}
+                    className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]"
+                  />
+                  <span>Tôi đồng ý với Điều khoản sử dụng và Chính sách bảo mật (v1.0)</span>
+                </label>
                 {authError ? <p className="text-xs text-danger">{authError}</p> : null}
-                <Button type="submit" className="mt-1 h-11 w-full rounded-xl bg-accent font-semibold text-accent-foreground" isDisabled={busy}>
+                <Button type="submit" className="mt-1 h-11 w-full rounded-xl bg-accent font-semibold text-accent-foreground" isDisabled={busy || !acceptedConsent}>
                   {busy ? "Đang gửi OTP..." : "Tiếp tục & Gửi OTP Email"}
                 </Button>
                 <Button

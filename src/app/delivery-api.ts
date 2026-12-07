@@ -272,12 +272,35 @@ export type IncomingReturnItem = {
   pickedUpAt: string | null;
 };
 
-export const loginUser = (loginIdentifier: string, password: string) =>
-  request<AuthUserSession>("/auth/login", {
+type BackendAuthTokenResponse = {
+  accessToken: string;
+  user?: {
+    id?: string;
+    phoneNumber?: string | null;
+    email?: string | null;
+    role?: string;
+  };
+};
+
+function mapAuthSession(res: BackendAuthTokenResponse, fallbackFullName = ""): AuthUserSession {
+  return {
+    accessToken: res.accessToken,
+    userId: res.user?.id ?? "",
+    fullName: fallbackFullName,
+    phoneNumber: res.user?.phoneNumber ?? "",
+    email: res.user?.email ?? "",
+    role: res.user?.role ?? "Resident",
+  };
+}
+
+export const loginUser = async (loginIdentifier: string, password: string): Promise<AuthUserSession> => {
+  const res = await request<BackendAuthTokenResponse>("/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ loginIdentifier, password }),
   });
+  return mapAuthSession(res);
+};
 
 export const requestRegistrationOtp = (phoneNumber: string, email: string) =>
   request<void>("/auth/registration-otp/request", {
@@ -286,24 +309,26 @@ export const requestRegistrationOtp = (phoneNumber: string, email: string) =>
     body: JSON.stringify({ phoneNumber, email }),
   });
 
-export const registerFreeUser = (payload: {
+export const registerFreeUser = async (payload: {
   fullName: string;
   phoneNumber: string;
   email: string;
   password: string;
   otpCode: string;
-}) =>
-  request<AuthUserSession>("/auth/register", {
+}): Promise<AuthUserSession> => {
+  const res = await request<BackendAuthTokenResponse>("/auth/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       ...payload,
       registeredLockerId: null,
-      termsVersion: "v1.0",
-      privacyVersion: "v1.0",
+      termsVersion: "1.0",
+      privacyVersion: "1.0",
       consentedAt: new Date().toISOString(),
     }),
   });
+  return mapAuthSession(res, payload.fullName);
+};
 
 export const getIncomingReturns = (accessToken: string, lockerCode?: string) => {
   const qs = lockerCode ? `?lockerCode=${encodeURIComponent(lockerCode)}` : "";
