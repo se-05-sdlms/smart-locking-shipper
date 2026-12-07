@@ -153,6 +153,7 @@ export function harness(flow = false, options = {}) {
       if (name === '@heroui/react' || name === '@gravity-ui/icons') return ui;
       if (name === 'next/image') return { default: 'Image' };
       if (name === './locker-support') return { LockerSupport: 'LockerSupport' };
+      if (name === './recipient-portal') return { RecipientPortal: 'RecipientPortal' };
       throw new Error(`Unexpected import ${name}`);
     },
   };

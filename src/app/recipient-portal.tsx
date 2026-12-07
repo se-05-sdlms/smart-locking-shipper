@@ -3,6 +3,7 @@
 import { Button, Chip, Input, InputOTP, Label, REGEXP_ONLY_DIGITS, Spinner, TextField } from "@heroui/react";
 import { LockOpen, Person, QrCode, Xmark } from "@gravity-ui/icons";
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AuthUserSession,
   DeliveryApiError,
@@ -17,10 +18,21 @@ import { QrScannerModal } from "./qr-scanner-modal";
 
 const STORAGE_KEY = "boxora_shipper_auth";
 
-export function RecipientPortal() {
+type RecipientPortalProps = {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+};
+
+export function RecipientPortal({ open, onOpenChange, hideTrigger = false }: RecipientPortalProps = {}) {
   const [urlLockerCode, setUrlLockerCode] = useState<string | undefined>(undefined);
   const [session, setSession] = useState<AuthUserSession | null>(null);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const sheetOpen = open ?? internalOpen;
+  const setSheetOpen = (next: boolean) => {
+    setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   const [authMode, setAuthMode] = useState<"login" | "register" | "otp">("login");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -35,18 +47,23 @@ export function RecipientPortal() {
   const [loadingItems, setLoadingItems] = useState(false);
   const [actionMessage, setActionMessage] = useState("");
   const [actionError, setActionError] = useState("");
+  const [openingReturnId, setOpeningReturnId] = useState<string | null>(null);
+  const [openedReturnId, setOpenedReturnId] = useState<string | null>(null);
   const [scanningReturnId, setScanningReturnId] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const code = params.get("locker")?.trim();
-      if (code) setUrlLockerCode(code);
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) setSession(JSON.parse(raw) as AuthUserSession);
-    } catch {
-      // ignore
-    }
+    const id = window.setTimeout(() => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const code = params.get("locker")?.trim();
+        if (code) setUrlLockerCode(code);
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) setSession(JSON.parse(raw) as AuthUserSession);
+      } catch {
+        // ignore
+      }
+    }, 0);
+    return () => window.clearTimeout(id);
   }, []);
 
   const loadIncoming = useCallback(async (token: string) => {
@@ -62,12 +79,26 @@ export function RecipientPortal() {
   }, [urlLockerCode]);
 
   useEffect(() => {
-    if (session?.accessToken) {
+    if (!session?.accessToken || !sheetOpen) return;
+    const id = window.setTimeout(() => {
       void loadIncoming(session.accessToken);
-    } else {
-      setItems([]);
-    }
-  }, [session, loadIncoming]);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [sheetOpen, session, loadIncoming]);
+
+  useEffect(() => {
+    if (!openedReturnId || !session?.accessToken || !sheetOpen) return;
+    let ticks = 0;
+    const timer = window.setInterval(() => {
+      ticks += 1;
+      void loadIncoming(session.accessToken);
+      if (ticks >= 10) {
+        window.clearInterval(timer);
+        setOpenedReturnId(null);
+      }
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [openedReturnId, session, sheetOpen, loadIncoming]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,19 +155,27 @@ export function RecipientPortal() {
     localStorage.removeItem(STORAGE_KEY);
     setSession(null);
     setItems([]);
-    setSheetOpen(false);
+    setAuthError("");
+    setActionError("");
+    setActionMessage("");
+    setAuthMode("login");
   };
 
   const executeOpen = async (returnId: string, lockerCode: string) => {
-    if (!session) return;
+    if (!session || openingReturnId) return;
+    setOpeningReturnId(returnId);
     setActionError("");
     setActionMessage("");
     try {
       const res = await recipientOpenCompartment(session.accessToken, returnId, lockerCode);
+      setOpenedReturnId(returnId);
       setActionMessage(`Đã mở ngăn ${res.compartmentCode} tại tủ ${lockerCode}. Vui lòng lấy đồ và đóng cửa.`);
       await loadIncoming(session.accessToken);
     } catch (err) {
       setActionError(err instanceof DeliveryApiError ? err.message : "Không thể mở ngăn.");
+      await loadIncoming(session.accessToken);
+    } finally {
+      setOpeningReturnId(null);
     }
   };
 
@@ -144,62 +183,80 @@ export function RecipientPortal() {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => {
-          setAuthError("");
-          setActionError("");
-          setActionMessage("");
-          setSheetOpen(true);
-        }}
-        className="safe-top absolute right-4 top-4 z-20 flex items-center gap-2 rounded-full border border-white/80 bg-white/90 px-3.5 py-2 text-xs font-bold text-[#172033] shadow-[0_8px_24px_rgba(98,35,5,.18)] backdrop-blur-md transition-transform active:scale-95"
-      >
-        <span className="flex size-5 items-center justify-center rounded-full bg-[#fff0e6] text-[#f55a12]">
-          <Person className="size-3.5" />
-        </span>
-        {session ? (
-          <span>
-            {session.phoneNumber || session.fullName || "Tài khoản"}
-            {pendingCount > 0 ? ` • ${pendingCount} đơn` : ""}
+      {!hideTrigger ? (
+        <button
+          type="button"
+          onClick={() => {
+            setAuthError("");
+            setActionError("");
+            setActionMessage("");
+            setSheetOpen(true);
+          }}
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-border bg-surface px-3 text-xs font-semibold text-foreground shadow-xs transition-transform active:scale-95"
+        >
+          <span className="flex size-5 items-center justify-center rounded-full bg-accent-soft text-accent">
+            <Person className="size-3.5" />
           </span>
-        ) : (
-          <span>Đăng nhập</span>
-        )}
-      </button>
+          {session ? (
+            <span className="max-w-[140px] truncate tabular-nums">
+              {session.phoneNumber || session.fullName || "Đã đăng nhập"}
+              {pendingCount > 0 ? ` (${pendingCount})` : ""}
+            </span>
+          ) : (
+            <span>Tài khoản</span>
+          )}
+        </button>
+      ) : null}
 
-      {sheetOpen ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4">
-          <div className="max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-background p-5 pb-8 shadow-xl sm:rounded-3xl">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-[#172033]">
-                  {session
-                    ? "Đồ gửi tới bạn"
-                    : authMode === "login"
-                      ? "Đăng nhập Boxora"
-                      : authMode === "register"
-                        ? "Đăng ký tài khoản Free"
-                        : "Xác thực Email"}
-                </h3>
-                {session ? (
-                  <p className="text-xs text-muted">
-                    {[session.fullName || session.phoneNumber, urlLockerCode ? `Tủ ${urlLockerCode}` : null]
-                      .filter(Boolean)
-                      .join(" • ")}
-                  </p>
-                ) : null}
-              </div>
-              <div className="flex items-center gap-1">
-                {session ? (
-                  <Button size="sm" variant="ghost" onPress={handleLogout}>
-                    Đăng xuất
-                  </Button>
-                ) : null}
-                <Button isIconOnly size="sm" variant="ghost" onPress={() => setSheetOpen(false)}>
-                  <Xmark className="size-5" />
-                </Button>
-              </div>
-            </div>
+      {sheetOpen && typeof document !== "undefined"
+        ? createPortal(
+            <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-xs sm:items-center sm:p-4">
+              <div className="boxora-enter max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-[26px] border border-border bg-surface p-5 pb-8 shadow-[var(--shadow-sheet)] sm:rounded-[26px] sm:pb-6">
+                <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-surface-tertiary sm:hidden" />
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-lg font-semibold tracking-tight text-foreground">
+                      {session
+                        ? "Đồ gửi tới bạn"
+                        : authMode === "login"
+                          ? "Đăng nhập Boxora"
+                          : authMode === "register"
+                            ? "Đăng ký tài khoản"
+                            : "Xác thực Email"}
+                    </h3>
+                    {session ? (
+                      <p className="text-xs text-muted">
+                        {[session.fullName || session.phoneNumber, urlLockerCode ? `Tủ ${urlLockerCode}` : null]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {session ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          isDisabled={loadingItems}
+                          onPress={() => {
+                            setActionError("");
+                            setActionMessage("");
+                            void loadIncoming(session.accessToken);
+                          }}
+                        >
+                          {loadingItems ? "Đang tải…" : "Làm mới"}
+                        </Button>
+                        <Button size="sm" variant="ghost" onPress={handleLogout}>
+                          Đăng xuất
+                        </Button>
+                      </>
+                    ) : null}
+                    <Button isIconOnly size="sm" variant="ghost" aria-label="Đóng" onPress={() => setSheetOpen(false)}>
+                      <Xmark className="size-5" />
+                    </Button>
+                  </div>
+                </div>
 
             {session ? (
               <div className="flex flex-col gap-3">
@@ -227,12 +284,12 @@ export function RecipientPortal() {
                   items.map((item) => {
                     const isDeposited = item.status === "Deposited" || item.status === 2;
                     return (
-                      <div key={item.id} className="rounded-2xl border border-border bg-background p-3.5">
+                      <div key={item.id} className="rounded-[20px] border border-border bg-surface-secondary/50 p-4">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <p className="text-sm font-semibold text-foreground">Từ: {item.senderName}</p>
-                            <p className="text-xs text-muted">
-                              Tủ {item.lockerCode} • Ngăn {item.compartmentCode ?? "-"}
+                            <p className="mt-0.5 text-xs text-muted tabular-nums">
+                              Tủ {item.lockerCode} · Ngăn {item.compartmentCode ?? "-"}
                             </p>
                             {item.note ? <p className="mt-1 text-xs text-muted">{item.note}</p> : null}
                           </div>
@@ -241,29 +298,38 @@ export function RecipientPortal() {
                           </Chip>
                         </div>
                         {isDeposited ? (
-                          <Button
-                            className="mt-3 w-full bg-[#f55a12] font-semibold text-white"
-                            size="sm"
-                            onPress={() => {
-                              if (urlLockerCode) {
-                                void executeOpen(item.id, urlLockerCode);
-                              } else {
-                                setScanningReturnId(item.id);
-                              }
-                            }}
-                          >
-                            {urlLockerCode ? (
-                              <>
-                                <LockOpen className="size-4" />
-                                Mở ngăn nhận đồ
-                              </>
-                            ) : (
-                              <>
-                                <QrCode className="size-4" />
-                                Quét QR tủ để mở ngăn
-                              </>
-                            )}
-                          </Button>
+                          openedReturnId === item.id ? (
+                            <div className="mt-3 rounded-xl bg-success/10 px-3 py-2 text-center text-xs font-medium text-success">
+                              Ngăn {item.compartmentCode ?? "-"} đã mở — vui lòng lấy đồ và đóng cửa…
+                            </div>
+                          ) : (
+                            <Button
+                              className="mt-3 h-10 w-full rounded-xl bg-accent font-semibold text-accent-foreground"
+                              size="sm"
+                              isDisabled={openingReturnId !== null}
+                              onPress={() => {
+                                if (urlLockerCode) {
+                                  void executeOpen(item.id, urlLockerCode);
+                                } else {
+                                  setScanningReturnId(item.id);
+                                }
+                              }}
+                            >
+                              {openingReturnId === item.id ? (
+                                "Đang mở ngăn…"
+                              ) : urlLockerCode ? (
+                                <>
+                                  <LockOpen className="size-4" />
+                                  Mở ngăn nhận đồ
+                                </>
+                              ) : (
+                                <>
+                                  <QrCode className="size-4" />
+                                  Quét QR tủ để mở ngăn
+                                </>
+                              )}
+                            </Button>
+                          )
                         ) : null}
                       </div>
                     );
@@ -290,7 +356,7 @@ export function RecipientPortal() {
                   />
                 </TextField>
                 {authError ? <p className="text-xs text-danger">{authError}</p> : null}
-                <Button type="submit" className="mt-1 w-full bg-[#f55a12] font-semibold text-white" isDisabled={busy}>
+                <Button type="submit" className="mt-1 h-11 w-full rounded-xl bg-accent font-semibold text-accent-foreground" isDisabled={busy}>
                   {busy ? "Đang đăng nhập..." : "Đăng nhập"}
                 </Button>
                 <Button
@@ -324,7 +390,7 @@ export function RecipientPortal() {
                   <Input type="password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} />
                 </TextField>
                 {authError ? <p className="text-xs text-danger">{authError}</p> : null}
-                <Button type="submit" className="mt-1 w-full bg-[#f55a12] font-semibold text-white" isDisabled={busy}>
+                <Button type="submit" className="mt-1 h-11 w-full rounded-xl bg-accent font-semibold text-accent-foreground" isDisabled={busy}>
                   {busy ? "Đang gửi OTP..." : "Tiếp tục & Gửi OTP Email"}
                 </Button>
                 <Button
@@ -360,14 +426,16 @@ export function RecipientPortal() {
                   </InputOTP.Group>
                 </InputOTP>
                 {authError ? <p className="text-xs text-danger">{authError}</p> : null}
-                <Button type="submit" className="w-full bg-[#f55a12] font-semibold text-white" isDisabled={busy || otpCode.length < 6}>
+                <Button type="submit" className="h-11 w-full rounded-xl bg-accent font-semibold text-accent-foreground" isDisabled={busy || otpCode.length < 6}>
                   {busy ? "Đang xác thực..." : "Xác thực & Hoàn tất"}
                 </Button>
               </form>
             )}
-          </div>
-        </div>
-      ) : null}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
 
       <QrScannerModal
         open={scanningReturnId !== null}

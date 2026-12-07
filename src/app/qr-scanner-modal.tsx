@@ -90,27 +90,29 @@ export function QrScannerModal({ open, onClose, onScanned }: QrScannerModalProps
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-slate-900">Quét mã QR trên tủ</h3>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-xs sm:items-center sm:p-4">
+      <div className="boxora-enter w-full max-w-md rounded-t-[26px] border border-border bg-surface p-5 pb-7 shadow-[var(--shadow-sheet)] sm:rounded-[26px] sm:pb-5">
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-surface-tertiary sm:hidden" />
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="text-lg font-semibold tracking-tight text-foreground">Quét mã QR trên tủ</h3>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg px-2.5 py-1 text-sm font-medium text-slate-500 hover:bg-slate-100"
+            className="inline-flex h-9 items-center rounded-xl bg-surface-secondary px-3 text-sm font-medium text-muted transition-colors hover:text-foreground"
           >
             Đóng
           </button>
         </div>
-        <p className="mb-3 text-sm text-slate-600">
+        <p className="mb-4 text-sm text-muted">
           Đưa camera vào tem QR dán trên cụm tủ để xác nhận bạn đang đứng trước tủ.
         </p>
         {error ? (
-          <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div>
+          <div className="rounded-xl bg-danger/10 p-3.5 text-sm font-medium text-danger">{error}</div>
         ) : (
-          <div className="relative overflow-hidden rounded-xl bg-black">
+          <div className="relative overflow-hidden rounded-[20px] bg-black">
             <video ref={videoRef} className="h-64 w-full object-cover" playsInline muted />
-            <canvas ref={canvasRef} className="hidden" />
+            <div className="pointer-events-none absolute inset-6 rounded-2xl border-2 border-white/70" />
+            <canvas ref={canvasRef} aria-hidden="true" className="hidden" />
           </div>
         )}
       </div>
