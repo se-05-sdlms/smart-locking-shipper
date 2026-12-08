@@ -246,3 +246,104 @@ export const getReturnPickup = (session: ReturnPickupSession) =>
   request<ReturnPickupSession>(`/return-pickup-sessions/${session.returnRequestId}`, {
     method: "GET", headers: { "X-Guest-Session-Token": session.guestSessionToken },
   });
+
+export type AuthUserSession = {
+  accessToken: string;
+  userId: string;
+  fullName: string;
+  phoneNumber: string;
+  email: string;
+  role: string;
+};
+
+export type IncomingReturnItem = {
+  id: string;
+  status: number | string;
+  senderName: string;
+  lockerId: string;
+  lockerCode: string;
+  lockerName: string;
+  lockerAddress: string;
+  compartmentCode: string | null;
+  imageUrl: string;
+  note: string | null;
+  pickupCode: string;
+  depositedAt: string | null;
+  pickedUpAt: string | null;
+};
+
+type BackendAuthTokenResponse = {
+  accessToken: string;
+  user?: {
+    id?: string;
+    phoneNumber?: string | null;
+    email?: string | null;
+    role?: string;
+  };
+};
+
+function mapAuthSession(res: BackendAuthTokenResponse, fallbackFullName = ""): AuthUserSession {
+  return {
+    accessToken: res.accessToken,
+    userId: res.user?.id ?? "",
+    fullName: fallbackFullName,
+    phoneNumber: res.user?.phoneNumber ?? "",
+    email: res.user?.email ?? "",
+    role: res.user?.role ?? "Resident",
+  };
+}
+
+export const loginUser = async (loginIdentifier: string, password: string): Promise<AuthUserSession> => {
+  const res = await request<BackendAuthTokenResponse>("/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ loginIdentifier, password }),
+  });
+  return mapAuthSession(res);
+};
+
+export const requestRegistrationOtp = (phoneNumber: string, email: string) =>
+  request<void>("/auth/registration-otp/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phoneNumber, email }),
+  });
+
+export const registerFreeUser = async (payload: {
+  fullName: string;
+  phoneNumber: string;
+  email: string;
+  password: string;
+  otpCode: string;
+}): Promise<AuthUserSession> => {
+  const res = await request<BackendAuthTokenResponse>("/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...payload,
+      registeredLockerId: null,
+      termsVersion: "1.0",
+      privacyVersion: "1.0",
+      consentedAt: new Date().toISOString(),
+    }),
+  });
+  return mapAuthSession(res, payload.fullName);
+};
+
+export const getIncomingReturns = (accessToken: string, lockerCode?: string) => {
+  const qs = lockerCode ? `?lockerCode=${encodeURIComponent(lockerCode)}` : "";
+  return request<IncomingReturnItem[]>(`/returns/incoming${qs}`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+};
+
+export const recipientOpenCompartment = (accessToken: string, id: string, scannedLockerCode: string) =>
+  request<{ returnRequestId: string; compartmentCode: string; accessEventId: string }>(`/returns/${id}:recipientOpenCompartment`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ scannedLockerCode }),
+  });

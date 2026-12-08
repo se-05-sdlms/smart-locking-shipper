@@ -58,6 +58,7 @@ import type {
   ReturnPickupSession,
 } from "./delivery-api";
 import { LockerSupport } from "./locker-support";
+import { RecipientPortal } from "./recipient-portal";
 import { MAX_WAYBILL_IMAGE_BYTES, validateWaybillFile } from "./waybill-validation";
 import { createSessionGenerationGate } from "./session-generation";
 import { useRecipientVerification } from "./use-recipient-verification";
@@ -126,13 +127,13 @@ const normalizePickupCode = (value: string) =>
 
 // Shared Boxora styles so every screen in the flow uses the same buttons and surfaces.
 const PRIMARY_BUTTON_CLASS =
-  "h-14 rounded-2xl bg-[#ff5b16] text-base font-semibold text-white shadow-[0_12px_28px_rgba(255,91,22,.24)]";
+  "h-12 rounded-xl bg-accent text-base font-semibold text-accent-foreground shadow-sm transition-transform active:scale-[0.99]";
 const LOOKUP_BUTTON_CLASS =
-  "h-14 rounded-2xl bg-[#C43B00] text-base font-semibold text-white [--button-bg:#C43B00] [--button-bg-hover:#A63200] [--button-bg-pressed:#8F2B00] [--button-fg:#FFFFFF] shadow-[0_12px_28px_rgba(196,59,0,.24)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#172033]";
+  "h-12 rounded-xl bg-accent text-base font-semibold text-accent-foreground shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]";
 const SECONDARY_BUTTON_CLASS =
-  "h-12 rounded-2xl border border-[#f1ded1] bg-white text-base font-semibold text-[#172033]";
+  "h-12 rounded-xl border border-border bg-surface text-base font-semibold text-foreground transition-colors hover:bg-surface-secondary";
 const SURFACE_CARD_CLASS =
-  "rounded-[1.7rem] border border-[#f2e7df] bg-white shadow-[0_18px_46px_rgba(91,40,10,.1)]";
+  "rounded-[20px] border border-border bg-surface shadow-[var(--shadow-card)]";
 
 function getGuestIncidentSummary(detail: GuestIncidentStatusDetail): {
   statusLabel: string;
@@ -226,11 +227,11 @@ function CountdownRing({
         />
       </svg>
       <div className="absolute inset-[2.25rem] flex flex-col items-center justify-center rounded-full bg-[radial-gradient(circle_at_50%_30%,#fff_0%,#fff9f5_58%,#fff1e9_100%)] text-center shadow-[inset_0_0_0_1px_rgba(255,120,42,.08)]">
-        <Clock className={`mb-2 text-[#ff5b16] ${size === "lg" ? "size-8" : "size-6"}`} />
+        <Clock className={`mb-2 text-accent ${size === "lg" ? "size-8" : "size-6"}`} />
         {seconds === null ? (
-          <Spinner className="my-2 text-[#ff5b16]" color="current" size="lg" />
+          <Spinner className="my-2 text-accent" color="current" size="lg" />
         ) : (
-          <span className={`font-mono leading-none font-bold tracking-[-0.06em] text-[#172033] tabular-nums ${size === "lg" ? "text-[2.7rem]" : "text-[2.2rem]"}`}>
+          <span className={`font-mono leading-none font-bold tracking-[-0.06em] text-foreground tabular-nums ${size === "lg" ? "text-[2.7rem]" : "text-[2.2rem]"}`}>
             {formatTime(seconds)}
           </span>
         )}
@@ -304,17 +305,19 @@ async function prepareParcelImage(file: File) {
 
 function AppHeader({ isBackDisabled = false, lockerCode, goBack }: { isBackDisabled?: boolean; lockerCode: string; goBack: () => void }) {
   return (
-    <header className="safe-top sticky top-0 z-20 overflow-hidden bg-[#fffaf6]/95 px-4 pb-4 backdrop-blur-md">
-      <div aria-hidden="true" className="absolute -right-8 -top-12 size-32 rotate-12 bg-[#ff7a2d]/12 [clip-path:polygon(25%_0,100%_0,72%_100%,0_82%)]" />
-      <div className="relative mx-auto flex w-full max-w-lg items-center gap-2.5">
-        <Button isIconOnly aria-label="Quay lại" className="size-11 shrink-0 text-[#202020]" isDisabled={isBackDisabled} variant="ghost" onPress={goBack}>
-          <ArrowLeft className="size-6" />
-        </Button>
-        <Image alt="Logo Boxora" className="shrink-0" height={44} priority src="/boxora-logo.svg" width={44} />
-        <div className="min-w-0">
-          <p className="truncate text-[1.35rem] font-extrabold leading-6 tracking-[-0.035em] text-[#f55a12]">BOXORA</p>
-          <p className="truncate text-sm font-medium text-[#697386]">{lockerCode ? `Tủ ${lockerCode}` : "Chưa xác định tủ"}</p>
+    <header className="safe-top sticky top-0 z-20 border-b border-border bg-background/85 px-4 pb-3 backdrop-blur-md">
+      <div className="mx-auto flex w-full max-w-lg items-center justify-between gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Button isIconOnly aria-label="Quay lại" className="size-10 shrink-0 rounded-xl text-foreground" isDisabled={isBackDisabled} variant="ghost" onPress={goBack}>
+            <ArrowLeft className="size-5" />
+          </Button>
+          <Image alt="Logo Boxora" className="shrink-0" height={36} priority src="/boxora-logo.svg" width={36} />
+          <div className="min-w-0">
+            <p className="truncate text-base font-bold leading-tight tracking-tight text-accent">BOXORA</p>
+            <p className="truncate text-xs font-medium text-muted">{lockerCode ? `Tủ ${lockerCode}` : "Chưa xác định tủ"}</p>
+          </div>
         </div>
+        <RecipientPortal />
       </div>
     </header>
   );
@@ -331,75 +334,93 @@ function WelcomeScreen({
   onReport: () => void;
   onLookup: () => void;
 }) {
+  const [portalOpen, setPortalOpen] = useState(false);
+
   return (
-    <main className="welcome-screen relative isolate flex min-h-dvh flex-col overflow-hidden bg-[#fff4ea] text-[#172033]">
-      <Image
-        alt=""
-        className="object-cover object-center"
-        fill
-        priority
-        sizes="100vw"
-        src="/boxora-locker-welcome.png"
-      />
-      <div aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(180deg,rgba(255,248,241,.08)_0%,rgba(255,248,241,.04)_38%,rgba(74,28,5,.08)_66%,rgba(34,15,6,.42)_100%)]" />
+    <main className="boxora-enter flex min-h-dvh flex-col bg-background text-foreground">
+      <header className="safe-top sticky top-0 z-20 border-b border-border bg-background/85 px-4 pb-3 backdrop-blur-md">
+        <div className="mx-auto flex w-full max-w-md items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <Image alt="Logo Boxora" height={36} priority src="/boxora-logo.svg" width={36} />
+            <span className="text-lg font-bold tracking-tight text-foreground">BOXORA</span>
+          </div>
+          <RecipientPortal open={portalOpen} onOpenChange={setPortalOpen} />
+        </div>
+      </header>
 
-      <div className="welcome-brand relative z-10 mx-auto mt-[12dvh] flex flex-col items-center text-center sm:mt-[14dvh]">
-        <Image alt="Logo Boxora" className="drop-shadow-[0_18px_35px_rgba(112,45,8,.22)]" height={112} priority src="/boxora-logo.svg" width={112} />
-        <p className="mt-4 text-[11px] font-bold uppercase tracking-[0.28em] text-[#73300d]">Tủ khóa thông minh</p>
-        <h1 className="mt-1 text-4xl font-bold tracking-[-0.06em] text-[#172033] drop-shadow-[0_2px_12px_rgba(255,255,255,.8)] sm:text-5xl">
-          BOXORA
-        </h1>
-      </div>
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 py-8">
+        <div className="mb-8 text-center">
+          <Image alt="Logo Boxora" className="mx-auto mb-4" height={72} priority src="/boxora-logo.svg" width={72} />
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">Tủ khóa thông minh</h1>
+          <p className="mt-1.5 text-sm text-muted">Chọn thao tác bạn muốn thực hiện tại tủ</p>
+        </div>
 
-      <div className="welcome-actions safe-bottom relative z-10 mx-auto mt-auto w-full max-w-md space-y-3 px-5 pb-5 sm:pb-8">
-        <Button
-          fullWidth
-          aria-label="Bắt đầu gửi hàng"
-          className="group h-[5.75rem] justify-between rounded-[1.8rem] border border-white/25 bg-[#f55a12] px-5 text-white shadow-[0_22px_50px_rgba(98,35,5,.34)] transition-transform active:scale-[.985]"
-          size="lg"
-          onPress={onSend}
-        >
-          <span className="flex items-center gap-4">
-            <span className="flex size-13 items-center justify-center rounded-2xl bg-white/16 ring-1 ring-white/28">
-              <Box className="size-8" />
-            </span>
-            <span className="text-[1.65rem] font-bold tracking-[-0.035em]">Gửi hàng</span>
-          </span>
-          <ArrowChevronRight className="size-7 transition-transform group-hover:translate-x-1" />
-        </Button>
-
-        <Button
-          fullWidth
-          aria-label="Bắt đầu lấy hàng"
-          className="group h-[5.75rem] justify-between rounded-[1.8rem] border border-white/70 bg-white/92 px-5 text-[#172033] shadow-[0_20px_45px_rgba(61,26,7,.24)] backdrop-blur-md transition-transform active:scale-[.985]"
-          size="lg"
-          variant="secondary"
-          onPress={onReceive}
-        >
-          <span className="flex items-center gap-4">
-            <span className="flex size-13 items-center justify-center rounded-2xl bg-[#fff0e6] text-[#ef560f] ring-1 ring-[#f6c8ad]">
-              <Lock className="size-8" />
-            </span>
-            <span className="text-[1.65rem] font-bold tracking-[-0.035em]">Lấy hàng</span>
-          </span>
-          <ArrowChevronRight className="size-7 transition-transform group-hover:translate-x-1" />
-        </Button>
-
-        <div className="flex flex-wrap items-center justify-center gap-2">
+        <div className="space-y-3">
           <Button
-            className="h-11 text-sm font-semibold text-white drop-shadow-[0_1px_6px_rgba(0,0,0,.45)]"
-            size="sm"
-            variant="ghost"
-            onPress={onReport}
+            fullWidth
+            aria-label="Bắt đầu gửi hàng"
+            className="group h-20 justify-between rounded-[20px] bg-accent px-5 text-accent-foreground shadow-[var(--shadow-card)] transition-transform active:scale-[0.985]"
+            size="lg"
+            onPress={onSend}
           >
+            <span className="flex items-center gap-3.5 text-left">
+              <span className="flex size-11 items-center justify-center rounded-xl bg-white/18">
+                <Box className="size-6" />
+              </span>
+              <span>
+                <span className="block text-lg font-semibold leading-tight">Gửi hàng</span>
+                <span className="block text-xs font-normal opacity-90">Dành cho shipper giao vào tủ</span>
+              </span>
+            </span>
+            <ArrowChevronRight className="size-5 transition-transform group-hover:translate-x-0.5" />
+          </Button>
+
+          <Button
+            fullWidth
+            aria-label="Bắt đầu lấy hàng"
+            className="group h-20 justify-between rounded-[20px] border border-border bg-surface px-5 text-foreground shadow-[var(--shadow-card)] transition-transform active:scale-[0.985]"
+            size="lg"
+            variant="secondary"
+            onPress={onReceive}
+          >
+            <span className="flex items-center gap-3.5 text-left">
+              <span className="flex size-11 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                <Lock className="size-6" />
+              </span>
+              <span>
+                <span className="block text-lg font-semibold leading-tight">Lấy hàng trả</span>
+                <span className="block text-xs font-normal text-muted">Shipper nhận lại đơn hoàn</span>
+              </span>
+            </span>
+            <ArrowChevronRight className="size-5 text-muted transition-transform group-hover:translate-x-0.5" />
+          </Button>
+
+          <Button
+            fullWidth
+            aria-label="Nhận đồ của bạn"
+            className="group h-20 justify-between rounded-[20px] border border-border bg-surface px-5 text-foreground shadow-[var(--shadow-card)] transition-transform active:scale-[0.985]"
+            size="lg"
+            variant="secondary"
+            onPress={() => setPortalOpen(true)}
+          >
+            <span className="flex items-center gap-3.5 text-left">
+              <span className="flex size-11 items-center justify-center rounded-xl bg-surface-secondary text-foreground">
+                <LockOpen className="size-6" />
+              </span>
+              <span>
+                <span className="block text-lg font-semibold leading-tight">Nhận đồ của bạn</span>
+                <span className="block text-xs font-normal text-muted">Đăng nhập tài khoản để mở ngăn</span>
+              </span>
+            </span>
+            <ArrowChevronRight className="size-5 text-muted transition-transform group-hover:translate-x-0.5" />
+          </Button>
+        </div>
+
+        <div className="safe-bottom mt-6 flex flex-wrap items-center justify-center gap-2">
+          <Button className="h-10 rounded-xl text-xs font-medium text-muted" size="sm" variant="ghost" onPress={onReport}>
             <TriangleExclamation className="size-4" /> Báo sự cố tại tủ
           </Button>
-          <Button
-            className="h-11 text-sm font-semibold text-white/95 drop-shadow-[0_1px_6px_rgba(0,0,0,.45)]"
-            size="sm"
-            variant="ghost"
-            onPress={onLookup}
-          >
+          <Button className="h-10 rounded-xl text-xs font-medium text-muted" size="sm" variant="ghost" onPress={onLookup}>
             <Clock className="size-4" /> Tra cứu sự cố
           </Button>
         </div>
@@ -421,7 +442,7 @@ function ApiErrorCard({ message }: { message: string }) {
 
 function ParcelPhotoGuide() {
   return (
-    <div className="relative aspect-[4/3] overflow-hidden rounded-[1.7rem] bg-[#fff6ed] shadow-[0_18px_45px_rgba(102,45,10,.12)]">
+    <div className="relative aspect-[4/3] overflow-hidden rounded-[1.7rem] bg-surface-secondary shadow-[0_18px_45px_rgba(102,45,10,.12)]">
       <Image
         alt="Ảnh mẫu kiện hàng nằm trọn trong khung"
         className="object-cover"
@@ -459,10 +480,10 @@ function StatusScreen({
   actions: ReactNode;
 }) {
   const toneClass = {
-    danger: "bg-[#fff0ec] text-[#e5484d] ring-[#ffd9d2]",
-    warning: "bg-[#fff4e5] text-[#e07b00] ring-[#ffe2bf]",
-    success: "bg-[#eaf9ef] text-[#20a555] ring-[#c9efd6]",
-    brand: "bg-[#fff0e5] text-[#ff5b16] ring-[#ffd7bf]",
+    danger: "bg-danger/10 text-danger ring-danger/25",
+    warning: "bg-warning/10 text-warning ring-warning/25",
+    success: "bg-success/10 text-success ring-success/25",
+    brand: "bg-accent-soft text-accent ring-[#ffd7bf]",
   }[tone];
 
   return (
@@ -471,7 +492,7 @@ function StatusScreen({
         <span className={`mx-auto flex size-20 items-center justify-center rounded-[1.6rem] shadow-[0_14px_32px_rgba(91,40,10,.08)] ring-1 ${toneClass}`}>
           {icon}
         </span>
-        <h1 className="mt-5 text-[1.9rem] font-extrabold leading-tight tracking-[-0.05em] text-balance text-[#172033]">{title}</h1>
+        <h1 className="mt-5 text-[1.9rem] font-extrabold leading-tight tracking-[-0.05em] text-balance text-foreground">{title}</h1>
         <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-pretty text-muted">{description}</p>
       </div>
       {details ? <div className="mt-7 space-y-3">{details}</div> : null}
@@ -484,21 +505,21 @@ function InfoRows({ title, subtitle, rows }: { title?: string; subtitle?: string
   return (
     <Card className={`gap-0 p-0 ${SURFACE_CARD_CLASS}`}>
       {title ? (
-        <Card.Header className="flex-row items-center gap-3 border-b border-[#eee7e1] px-5 py-4">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#fff0e5] text-[#ff5b16]">
+        <Card.Header className="flex-row items-center gap-3 border-b border-border px-5 py-4">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
             <Receipt className="size-5" />
           </span>
           <div className="min-w-0">
-            <Card.Title className="text-[15px] font-bold text-[#172033]">{title}</Card.Title>
+            <Card.Title className="text-[15px] font-bold text-foreground">{title}</Card.Title>
             {subtitle ? <Card.Description className="truncate text-xs">{subtitle}</Card.Description> : null}
           </div>
         </Card.Header>
       ) : null}
       <Card.Content className="px-5 py-1">
         {rows.map(([label, value]) => (
-          <div className="flex items-center justify-between gap-4 border-b border-[#eee7e1] py-3.5 last:border-0" key={label}>
+          <div className="flex items-center justify-between gap-4 border-b border-border py-3.5 last:border-0" key={label}>
             <span className="text-sm text-muted">{label}</span>
-            <span className="text-right text-sm font-bold text-[#172033]">{value}</span>
+            <span className="text-right text-sm font-bold text-foreground">{value}</span>
           </div>
         ))}
       </Card.Content>
@@ -508,9 +529,9 @@ function InfoRows({ title, subtitle, rows }: { title?: string; subtitle?: string
 
 function HintCard({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
-    <Card className="rounded-2xl border border-[#ffe1cf] bg-[#fff5ed] shadow-none" variant="secondary">
-      <Card.Content className="flex-row items-center gap-3 text-sm leading-5 text-[#6f3a1a]">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#ff5b16] shadow-sm">{icon}</span>
+    <Card className="rounded-2xl border border-accent/25 bg-[#fff5ed] shadow-none" variant="secondary">
+      <Card.Content className="flex-row items-center gap-3 text-sm leading-5 text-accent-soft-foreground">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-accent shadow-sm">{icon}</span>
         <span>{children}</span>
       </Card.Content>
     </Card>
@@ -1203,8 +1224,11 @@ export function DeliveryFlow() {
         try {
           result = await scanWaybill(session.id, session.guestSessionToken, file);
         } catch (error) {
-          // A session restored after a reload may already be gone, so start a fresh one once.
-          const stale = error instanceof DeliveryApiError && [401, 404, 410].includes(error.status);
+          // A session restored after a reload may already be gone or expired, so start a fresh one once.
+          const stale =
+            error instanceof DeliveryApiError &&
+            ([401, 404, 409, 410].includes(error.status) ||
+              /expired|hết hạn|cannot be updated/i.test(error.message));
           if (!stale || attempt > 0) throw error;
           storeSession(null);
         }
@@ -1369,7 +1393,7 @@ export function DeliveryFlow() {
   };
 
   const reportIncidentLink = (
-    <Button fullWidth className="h-11 text-sm font-semibold text-[#f55a12]" size="sm" variant="ghost" onPress={openIncidentReport}>
+    <Button fullWidth className="h-11 text-sm font-semibold text-accent" size="sm" variant="ghost" onPress={openIncidentReport}>
       <TriangleExclamation className="size-4" /> Báo sự cố tại tủ
     </Button>
   );
@@ -1382,12 +1406,12 @@ export function DeliveryFlow() {
       case "receive-otp":
         return (
           <div className="flex min-h-0 flex-1 flex-col">
-            <h1 className="pt-4 text-center text-[2.35rem] font-extrabold tracking-[-0.055em] text-[#171717] sm:pt-6 sm:text-[2.7rem]">
+            <h1 className="pt-4 text-center text-[2.35rem] font-extrabold tracking-[-0.055em] text-foreground sm:pt-6 sm:text-[2.7rem]">
               Lấy Hàng
             </h1>
             <Form className="mt-8 flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); verifyPickupCode(); }}>
               <div className="flex flex-col gap-3">
-                <Label className="text-base font-semibold text-[#697386]">Nhập mã lấy hàng</Label>
+                <Label className="text-base font-semibold text-muted">Nhập mã lấy hàng</Label>
                 <InputOTP
                   aria-describedby={otpError ? "otp-error" : undefined}
                   className="w-full"
@@ -1404,7 +1428,7 @@ export function DeliveryFlow() {
                   <InputOTP.Group>
                     {[0, 1, 2, 3, 4, 5].map((index) => (
                       <InputOTP.Slot
-                        className="h-16! w-[calc((100vw-5rem)/6)]! flex-none! rounded-2xl border-2 border-[#ffd7bf] bg-white text-2xl font-bold text-[#171717] shadow-[0_8px_24px_rgba(119,52,14,.04)] data-[active=true]:border-[#ff5b16] data-[active=true]:ring-4 data-[active=true]:ring-[#ff5b16]/10 sm:h-[4.5rem]! sm:w-14!"
+                        className="h-16! w-[calc((100vw-5rem)/6)]! flex-none! rounded-2xl border-2 border-accent/30 bg-white text-2xl font-bold text-foreground shadow-[0_8px_24px_rgba(119,52,14,.04)] data-[active=true]:border-[#ff5b16] data-[active=true]:ring-4 data-[active=true]:ring-[#ff5b16]/10 sm:h-[4.5rem]! sm:w-14!"
                         index={index}
                         key={index}
                       />
@@ -1431,7 +1455,7 @@ export function DeliveryFlow() {
                 fullWidth
                 isDisabled={otp.length !== 6}
                 isPending={isVerifyingPickup}
-                className="h-16 justify-between rounded-[1.4rem] bg-[#ff5b16] px-6 text-lg font-bold text-white shadow-[0_16px_34px_rgba(255,91,22,.25)]"
+                className="h-16 justify-between rounded-[1.4rem] bg-accent px-6 text-lg font-bold text-white shadow-[0_16px_34px_rgba(255,91,22,.25)]"
                 size="lg"
                 type="submit"
               >
@@ -1447,16 +1471,16 @@ export function DeliveryFlow() {
         return (
           <div className="flex flex-1 flex-col">
             <div>
-              <span className="flex size-16 items-center justify-center rounded-[1.3rem] bg-[#fff0e5] text-[#ff5b16] shadow-[0_10px_28px_rgba(255,91,22,.1)]">
+              <span className="flex size-16 items-center justify-center rounded-[1.3rem] bg-accent-soft text-accent shadow-[0_10px_28px_rgba(255,91,22,.1)]">
                 <CircleCheckFill className="size-9" />
               </span>
-              <h1 className="mt-5 text-[2rem] font-extrabold leading-tight tracking-[-0.05em] text-[#171717]">
+              <h1 className="mt-5 text-[2rem] font-extrabold leading-tight tracking-[-0.05em] text-foreground">
                 Đã tìm thấy hàng trả
               </h1>
-              <p className="mt-2 text-base text-[#697386]">Kiểm tra thông tin trước khi mở ngăn.</p>
+              <p className="mt-2 text-base text-muted">Kiểm tra thông tin trước khi mở ngăn.</p>
             </div>
 
-            <Card className="relative mt-6 min-h-[22rem] overflow-hidden rounded-[1.7rem] border border-[#f2e8e1] bg-white p-0 shadow-[0_18px_48px_rgba(92,40,11,.12)]">
+            <Card className="relative mt-6 min-h-[22rem] overflow-hidden rounded-[1.7rem] border border-border bg-white p-0 shadow-[0_18px_48px_rgba(92,40,11,.12)]">
               <div aria-hidden="true" className="absolute inset-y-0 right-0 w-[58%] [mask-image:linear-gradient(to_right,transparent_0%,black_45%)]">
                 {pickupSession ? (
                   // The backend may return images from different configured storage hosts.
@@ -1464,7 +1488,7 @@ export function DeliveryFlow() {
                   <img alt="Ảnh kiện hàng cư dân gửi" className="size-full object-cover object-center" src={pickupSession.imageUrl} />
                 ) : null}
                 <div className="absolute inset-0 bg-linear-to-b from-white/45 via-transparent to-white/20" />
-                <Chip className="absolute right-5 top-[47%] border border-white/60 bg-[#ff6a1a] font-bold text-white shadow-lg" size="sm">
+                <Chip className="absolute right-5 top-[47%] border border-white/60 bg-accent font-bold text-white shadow-lg" size="sm">
                   {pickupSession?.compartmentCode}
                 </Chip>
               </div>
@@ -1472,28 +1496,28 @@ export function DeliveryFlow() {
               <Card.Content className="relative z-10 flex h-full flex-col p-6">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-sm font-medium text-[#697386]">Ngăn tủ</p>
-                    <p className="mt-1 text-[4.7rem] font-black leading-none tracking-[-0.08em] text-[#ff5b16]">{pickupSession?.compartmentCode}</p>
+                    <p className="text-sm font-medium text-muted">Ngăn tủ</p>
+                    <p className="mt-1 text-[4.7rem] font-black leading-none tracking-[-0.08em] text-accent">{pickupSession?.compartmentCode}</p>
                   </div>
                   <Chip className="shrink-0" color="success" size="sm" variant="soft">
                     <CircleCheckFill className="size-4" /> Đã xác thực
                   </Chip>
                 </div>
 
-                <div className="mt-4 flex items-center gap-2 text-sm font-medium text-[#697386]">
-                  <MapPin className="size-5 shrink-0 text-[#ff5b16]" />
+                <div className="mt-4 flex items-center gap-2 text-sm font-medium text-muted">
+                  <MapPin className="size-5 shrink-0 text-accent" />
                   <span>Tủ Boxora · {pickupSession?.lockerCode ?? lockerCode}</span>
                 </div>
 
-                <div className="mt-5 h-px bg-[#eee7e1]" />
+                <div className="mt-5 h-px bg-border" />
 
                 <div className="mt-5 flex items-center gap-4">
-                  <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-[#fff0e5] text-[#ff5b16]">
+                  <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent">
                     <Box className="size-6" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-sm text-[#697386]">Kiện hàng trả đã được xác nhận</p>
-                    <p className="text-base font-bold text-[#171717]">Chỉ mở ngăn {pickupSession?.compartmentCode}</p>
+                    <p className="text-sm text-muted">Kiện hàng trả đã được xác nhận</p>
+                    <p className="text-base font-bold text-foreground">Chỉ mở ngăn {pickupSession?.compartmentCode}</p>
                   </div>
                 </div>
               </Card.Content>
@@ -1503,7 +1527,7 @@ export function DeliveryFlow() {
               <Button
                 fullWidth
                 isPending={openingDoor}
-                className="h-16 rounded-[1.4rem] bg-[#ff5b16] text-lg font-bold text-white shadow-[0_16px_34px_rgba(255,91,22,.25)]"
+                className="h-16 rounded-[1.4rem] bg-accent text-lg font-bold text-white shadow-[0_16px_34px_rgba(255,91,22,.25)]"
                 size="lg"
                 onPress={openPickupCompartment}
               >
@@ -1517,16 +1541,16 @@ export function DeliveryFlow() {
         return (
           <div className="flex flex-1 flex-col">
             <div className="text-center">
-              <span className="mx-auto flex size-20 items-center justify-center rounded-full bg-[#eaf9ef] text-[#20a555] shadow-[0_12px_32px_rgba(32,165,85,.14)]">
+              <span className="mx-auto flex size-20 items-center justify-center rounded-full bg-success/10 text-success shadow-[0_12px_32px_rgba(32,165,85,.14)]">
                 <CircleCheckFill className="size-11" />
               </span>
-              <h1 className="mt-5 text-[2rem] font-extrabold tracking-[-0.05em] text-[#171717]">Đã gửi lệnh mở ngăn {pickupSession?.compartmentCode}</h1>
-              <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[#697386]">
+              <h1 className="mt-5 text-[2rem] font-extrabold tracking-[-0.05em] text-foreground">Đã gửi lệnh mở ngăn {pickupSession?.compartmentCode}</h1>
+              <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted">
                 Lấy kiện hàng ra khỏi ngăn và đóng cửa tủ sau khi hoàn tất.
               </p>
             </div>
 
-            <Card className="mt-6 overflow-hidden rounded-[1.7rem] border border-[#f2e8e1] bg-white p-0 shadow-[0_18px_48px_rgba(92,40,11,.12)]">
+            <Card className="mt-6 overflow-hidden rounded-[1.7rem] border border-border bg-white p-0 shadow-[0_18px_48px_rgba(92,40,11,.12)]">
               <Card.Content className="p-0">
                 <div className="relative aspect-[16/9] overflow-hidden bg-[#fff7ef]">
                   {pickupSession ? (
@@ -1535,26 +1559,26 @@ export function DeliveryFlow() {
                     <img alt="Ảnh kiện hàng cần lấy" className="size-full object-cover object-center" src={pickupSession.imageUrl} />
                   ) : null}
                   <div className="absolute inset-0 bg-linear-to-t from-[#3b1b08]/30 via-transparent to-white/10" />
-                  <Chip className="absolute right-4 top-4 border border-white/60 bg-[#ff6a1a] font-bold text-white shadow-lg" size="sm">
+                  <Chip className="absolute right-4 top-4 border border-white/60 bg-accent font-bold text-white shadow-lg" size="sm">
                     {pickupSession?.compartmentCode} · Đang mở
                   </Chip>
                 </div>
                 <div className="grid grid-cols-2 divide-x divide-[#eee7e1] px-2 py-4 text-center">
                   <div>
-                    <p className="text-xs text-[#697386]">Tủ locker</p>
-                    <p className="mt-1 font-bold text-[#171717]">{lockerCode}</p>
+                    <p className="text-xs text-muted">Tủ locker</p>
+                    <p className="mt-1 font-bold text-foreground">{lockerCode}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-[#697386]">Ngăn lấy hàng</p>
-                    <p className="mt-1 font-bold text-[#ff5b16]">{pickupSession?.compartmentCode}</p>
+                    <p className="text-xs text-muted">Ngăn lấy hàng</p>
+                    <p className="mt-1 font-bold text-accent">{pickupSession?.compartmentCode}</p>
                   </div>
                 </div>
               </Card.Content>
             </Card>
 
-            <Card className="mt-4 rounded-2xl border border-[#ffe1cf] bg-[#fff5ed] shadow-none" variant="secondary">
-              <Card.Content className="flex-row items-center gap-3 text-sm leading-5 text-[#6f3a1a]">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#ff5b16] shadow-sm">
+            <Card className="mt-4 rounded-2xl border border-accent/25 bg-[#fff5ed] shadow-none" variant="secondary">
+              <Card.Content className="flex-row items-center gap-3 text-sm leading-5 text-accent-soft-foreground">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-accent shadow-sm">
                   <Box className="size-5" />
                 </span>
                 <span><strong>Lấy kiện hàng</strong>, sau đó đóng chặt cửa ngăn trước khi rời đi.</span>
@@ -1562,7 +1586,7 @@ export function DeliveryFlow() {
             </Card>
 
             {apiError ? <div className="mt-4"><ApiErrorCard message={apiError} /></div> : null}
-            <div className="mt-auto flex items-center justify-center gap-3 pt-6 text-sm font-semibold text-[#697386]" aria-live="polite">
+            <div className="mt-auto flex items-center justify-center gap-3 pt-6 text-sm font-semibold text-muted" aria-live="polite">
               <Spinner size="sm" /> Đang chờ tủ xác nhận cửa đã đóng
             </div>
           </div>
@@ -1598,10 +1622,10 @@ export function DeliveryFlow() {
               <span className="mx-auto flex size-20 items-center justify-center rounded-full bg-[#fff0e8] text-[#e64b16] shadow-[0_12px_32px_rgba(230,75,22,.12)]">
                 <TriangleExclamation className="size-10" />
               </span>
-              <h1 className="mt-5 text-[2rem] font-extrabold leading-tight tracking-[-0.05em] text-[#171717]">
+              <h1 className="mt-5 text-[2rem] font-extrabold leading-tight tracking-[-0.05em] text-foreground">
                  Không thể mở ngăn {pickupSession?.compartmentCode}
               </h1>
-              <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[#697386]">
+              <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted">
                 Chưa xác nhận được kết quả mở ngăn. Kiểm tra trạng thái trước khi thử lại; liên hệ người vận hành nếu cửa hoặc đồ có bất thường.
               </p>
             </div>
@@ -1613,12 +1637,12 @@ export function DeliveryFlow() {
                     <Lock className="size-6" />
                   </span>
                   <div>
-                    <p className="font-bold text-[#171717]">Cửa ngăn vẫn đang đóng</p>
-                    <p className="text-sm text-[#697386]">Tủ {lockerCode} · Ngăn {pickupSession?.compartmentCode}</p>
+                    <p className="font-bold text-foreground">Cửa ngăn vẫn đang đóng</p>
+                    <p className="text-sm text-muted">Tủ {lockerCode} · Ngăn {pickupSession?.compartmentCode}</p>
                   </div>
                 </div>
-                <div className="h-px bg-[#eee7e1]" />
-                <p className="text-sm leading-6 text-[#697386]">
+                <div className="h-px bg-border" />
+                <p className="text-sm leading-6 text-muted">
                   Đứng gần tủ, kiểm tra cửa không bị kẹt rồi nhấn thử lại.
                 </p>
               </Card.Content>
@@ -1628,7 +1652,7 @@ export function DeliveryFlow() {
               <Button
                 fullWidth
                 isPending={openingDoor}
-                className="h-16 rounded-[1.4rem] bg-[#ff5b16] text-lg font-bold text-white shadow-[0_16px_34px_rgba(255,91,22,.25)]"
+                className="h-16 rounded-[1.4rem] bg-accent text-lg font-bold text-white shadow-[0_16px_34px_rgba(255,91,22,.25)]"
                 size="lg"
                 onPress={openPickupCompartment}
               >
@@ -1644,14 +1668,14 @@ export function DeliveryFlow() {
         return (
           <div className="flex flex-1 flex-col">
             <div className="mb-5">
-              <h1 className="text-[1.75rem] font-bold tracking-[-0.045em] text-[#172033]">Chụp ảnh kiện hàng</h1>
+              <h1 className="text-[1.75rem] font-bold tracking-[-0.045em] text-foreground">Chụp ảnh kiện hàng</h1>
               <p className="mt-1 text-sm leading-6 text-muted">Chụp mặt có dán vận đơn. Hệ thống tự đọc số điện thoại người nhận giúp bạn.</p>
             </div>
             <ParcelPhotoGuide />
             <div className="mt-4 grid grid-cols-3 gap-2">
               {["Đủ sáng", "Rõ vận đơn", "Không bị che"].map((tip) => (
-                <div className="flex items-center justify-center gap-1.5 rounded-xl bg-[#fff4eb] px-2 py-2 text-[11px] font-semibold text-[#8b3c0d]" key={tip}>
-                  <Check className="size-3.5 text-[#f55a12]" /> {tip}
+                <div className="flex items-center justify-center gap-1.5 rounded-xl bg-[#fff4eb] px-2 py-2 text-[11px] font-semibold text-accent-soft-foreground" key={tip}>
+                  <Check className="size-3.5 text-accent" /> {tip}
                 </div>
               ))}
             </div>
@@ -1673,11 +1697,11 @@ export function DeliveryFlow() {
         return (
           <div className="flex flex-1 flex-col">
             <div className="mb-4">
-              <h1 className="text-[1.75rem] font-bold tracking-[-0.045em] text-[#172033]">Xác nhận người nhận</h1>
+              <h1 className="text-[1.75rem] font-bold tracking-[-0.045em] text-foreground">Xác nhận người nhận</h1>
               <p className="mt-1 text-sm leading-6 text-muted">Đối chiếu tên hiển thị với vận đơn trên kiện hàng rồi gửi yêu cầu.</p>
             </div>
 
-            <Card className="gap-0 rounded-[1.6rem] border border-[#f2e7df] bg-white p-0 shadow-[0_14px_38px_rgba(101,45,12,.08)]">
+            <Card className="gap-0 rounded-[1.6rem] border border-border bg-white p-0 shadow-[0_14px_38px_rgba(101,45,12,.08)]">
               <Card.Content className="flex-row items-center gap-4 p-3">
                 <button
                   aria-label="Phóng to ảnh kiện hàng"
@@ -1692,14 +1716,14 @@ export function DeliveryFlow() {
                 </button>
                 <div className="min-w-0 flex-1">
                   {scanStatus === "scanning" ? (
-                    <p className="flex items-center gap-2 text-sm font-semibold text-[#303747]"><Spinner color="current" size="sm" /> Đang đọc vận đơn...</p>
+                    <p className="flex items-center gap-2 text-sm font-semibold text-foreground"><Spinner color="current" size="sm" /> Đang đọc vận đơn...</p>
                   ) : scanStatus === "ready" ? (
                     <Chip color="success" size="sm" variant="soft"><Check className="size-3" /> Ảnh đã sẵn sàng</Chip>
                   ) : scanStatus === "error" ? (
                     <Chip color="danger" size="sm" variant="soft">Chưa tải được ảnh</Chip>
                   ) : null}
                   <p className="mt-1 text-xs text-muted">Chạm vào ảnh để phóng to</p>
-                  <Button className="mt-1 h-8 px-0 text-[#f55a12]" size="sm" variant="ghost" onPress={() => fileInput.current?.click()}>
+                  <Button className="mt-1 h-8 px-0 text-accent" size="sm" variant="ghost" onPress={() => fileInput.current?.click()}>
                     <Camera className="size-4" /> Chụp lại ảnh
                   </Button>
                 </div>
@@ -1719,10 +1743,10 @@ export function DeliveryFlow() {
               <Card.Content>
                 <TextField className="w-full" type="tel" value={phone} variant="secondary" onChange={changePhone}>
                   <div className="mb-3 flex items-center gap-3">
-                    <span className="flex size-9 items-center justify-center rounded-xl bg-[#fff0e5] text-[#f55a12]">
+                    <span className="flex size-9 items-center justify-center rounded-xl bg-accent-soft text-accent">
                       <Handset className="size-5" />
                     </span>
-                    <Label className="font-semibold text-[#303747]">Số điện thoại người nhận</Label>
+                    <Label className="font-semibold text-foreground">Số điện thoại người nhận</Label>
                   </div>
                   <Input
                     autoComplete="off"
@@ -1738,7 +1762,7 @@ export function DeliveryFlow() {
                   <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Các số đọc được từ vận đơn">
                     {ocrPhones.map((candidate) => (
                       <Button
-                        className={`h-9 rounded-full px-3 text-sm font-semibold ${phoneDigits(phone) === candidate ? "bg-[#ff5b16] text-white" : "border border-[#f1ded1] bg-white text-[#172033]"}`}
+                        className={`h-9 rounded-full px-3 text-sm font-semibold ${phoneDigits(phone) === candidate ? "bg-accent text-white" : "border border-border bg-white text-foreground"}`}
                         key={candidate}
                         size="sm"
                         variant="outline"
@@ -1754,7 +1778,7 @@ export function DeliveryFlow() {
                   {scanStatus === "scanning" && digits.length === 0 ? (
                     <p className="text-muted">Đang đọc số điện thoại từ vận đơn, bạn có thể nhập tay ngay.</p>
                   ) : ocrNotice && recipientStatus === "idle" ? (
-                    <p className={ocrNotice === "success" ? "text-[#20a555]" : "text-[#b45309]"}>{OCR_NOTICES[ocrNotice]}</p>
+                    <p className={ocrNotice === "success" ? "text-success" : "text-[#b45309]"}>{OCR_NOTICES[ocrNotice]}</p>
                   ) : null}
                   {recipientStatus === "idle" && digits.length > 0 && digits.length < 10 ? (
                     <p className="text-muted">Nhập đủ 10 số để hiện tên người nhận.</p>
@@ -1763,16 +1787,16 @@ export function DeliveryFlow() {
                     <p className="flex items-center gap-2 text-muted"><Spinner color="current" size="sm" /> Đang tìm người nhận...</p>
                   ) : null}
                   {recipientStatus === "not-found" ? (
-                    <p className="font-medium text-[#e5484d]">Số này chưa đăng ký nhận hàng tại tủ này. Kiểm tra lại số trên vận đơn.</p>
+                    <p className="font-medium text-danger">Số này chưa đăng ký nhận hàng tại tủ này. Kiểm tra lại số trên vận đơn.</p>
                   ) : null}
                   {recipientStatus === "cannot-receive" ? (
-                    <p className="font-medium text-[#e5484d]">Cư dân này tạm thời không thể nhận thêm kiện hàng. Vui lòng liên hệ cư dân hoặc ban quản lý.</p>
+                    <p className="font-medium text-danger">Cư dân này tạm thời không thể nhận thêm kiện hàng. Vui lòng liên hệ cư dân hoặc ban quản lý.</p>
                   ) : null}
                   {recipientStatus === "limit" ? (
-                    <p className="font-medium text-[#e5484d]">Đã hết số lần tra cứu của phiên này. Vui lòng báo sự cố hoặc bắt đầu phiên gửi mới.</p>
+                    <p className="font-medium text-danger">Đã hết số lần tra cứu của phiên này. Vui lòng báo sự cố hoặc bắt đầu phiên gửi mới.</p>
                   ) : null}
                   {recipientStatus === "error" ? (
-                    <p className="flex flex-wrap items-center gap-2 font-medium text-[#e5484d]">
+                    <p className="flex flex-wrap items-center gap-2 font-medium text-danger">
                       {recipientMessage}
                       <Button className="h-8 px-2" size="sm" variant="ghost" onPress={() => setLookupTick((tick) => tick + 1)}>Thử lại</Button>
                     </p>
@@ -1780,11 +1804,11 @@ export function DeliveryFlow() {
                 </div>
 
                 {recipientStatus === "found" ? (
-                  <div className="mt-3 flex items-center gap-3 rounded-2xl bg-[#eaf9ef] p-4 ring-1 ring-[#c9efd6]">
-                    <CircleCheckFill className="size-7 shrink-0 text-[#20a555]" />
+                  <div className="mt-3 flex items-center gap-3 rounded-2xl bg-success/10 p-4 ring-1 ring-success/25">
+                    <CircleCheckFill className="size-7 shrink-0 text-success" />
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-[#2f7d4f]">Người nhận (đối chiếu với vận đơn)</p>
-                      <p className="text-xl font-extrabold tracking-[-0.02em] text-[#172033] [overflow-wrap:anywhere]">{recipientName}</p>
+                      <p className="text-xl font-extrabold tracking-[-0.02em] text-foreground [overflow-wrap:anywhere]">{recipientName}</p>
                     </div>
                   </div>
                 ) : null}
@@ -1815,30 +1839,30 @@ export function DeliveryFlow() {
           <div className="flex flex-1 flex-col">
             <ApprovalCountdown seconds={approvalSeconds} totalSeconds={approvalTotalSeconds} />
 
-            <Card className="mx-auto mt-5 w-fit rounded-full border border-[#f8e1d2] bg-[#fff7f1] px-1 py-0 shadow-[0_10px_28px_rgba(103,44,10,.08)]">
+            <Card className="mx-auto mt-5 w-fit rounded-full border border-border bg-[#fff7f1] px-1 py-0 shadow-[0_10px_28px_rgba(103,44,10,.08)]">
               <Card.Content className="flex-row items-center gap-2.5 px-3 py-2.5">
-                <span className="flex size-9 items-center justify-center rounded-full bg-[#ffe2d0] text-[#ff5b16]">
+                <span className="flex size-9 items-center justify-center rounded-full bg-accent-soft text-accent">
                   <Bell className="size-4.5" />
                 </span>
-                <p className="text-sm font-semibold text-[#303747]">Đã gửi yêu cầu đến cư dân</p>
+                <p className="text-sm font-semibold text-foreground">Đã gửi yêu cầu đến cư dân</p>
               </Card.Content>
             </Card>
 
-            <Card className="mt-5 rounded-[1.6rem] border border-[#f2e7df] bg-white p-0 shadow-[0_14px_38px_rgba(91,40,10,.09)]">
+            <Card className="mt-5 rounded-[1.6rem] border border-border bg-white p-0 shadow-[0_14px_38px_rgba(91,40,10,.09)]">
               <Card.Content className="p-3">
                 <Link
                   aria-label={`Gọi người nhận theo số ${formatPhone(phone)}`}
                   className="group flex w-full items-center gap-3 no-underline"
                   href={`tel:${phoneDigits(phone)}`}
                 >
-                  <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-[#fff0e7] text-[#ff5b16]">
+                  <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent">
                     <Handset className="size-6" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-xs text-muted">Số điện thoại người nhận</span>
-                    <span className="block text-sm font-semibold text-[#ff5b16]">{formatPhone(phone)}</span>
+                    <span className="block text-sm font-semibold text-accent">{formatPhone(phone)}</span>
                   </span>
-                  <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#fff2e9] px-3 py-2 text-sm font-semibold text-[#f55a12] transition-colors group-hover:bg-[#ffe4d3]">
+                  <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent-soft px-3 py-2 text-sm font-semibold text-accent transition-colors group-hover:bg-[#ffe4d3]">
                     <Handset className="size-4" />
                     Gọi ngay
                     <ArrowChevronRight className="size-4" />
@@ -1895,13 +1919,13 @@ export function DeliveryFlow() {
       case "searching":
         return (
           <div className="flex flex-1 flex-col items-center justify-center text-center" aria-live="polite">
-            <span className="relative flex size-24 items-center justify-center rounded-[1.8rem] bg-[#fff0e5] text-[#ff5b16] shadow-[0_16px_38px_rgba(255,91,22,.14)] ring-1 ring-[#ffd7bf]">
+            <span className="relative flex size-24 items-center justify-center rounded-[1.8rem] bg-accent-soft text-accent shadow-[0_16px_38px_rgba(255,91,22,.14)] ring-1 ring-[#ffd7bf]">
               <Box className="size-11" />
-              <span className="absolute -bottom-2 -right-2 flex size-10 items-center justify-center rounded-full bg-white text-[#ff5b16] shadow-[0_8px_20px_rgba(91,40,10,.12)]">
+              <span className="absolute -bottom-2 -right-2 flex size-10 items-center justify-center rounded-full bg-white text-accent shadow-[0_8px_20px_rgba(91,40,10,.12)]">
                 <Spinner color="current" size="sm" />
               </span>
             </span>
-            <h1 className="mt-7 text-[1.9rem] font-extrabold tracking-[-0.05em] text-[#172033]">Đang tìm ngăn trống</h1>
+            <h1 className="mt-7 text-[1.9rem] font-extrabold tracking-[-0.05em] text-foreground">Đang tìm ngăn trống</h1>
             <p className="mt-2 max-w-xs text-sm leading-6 text-muted">Hệ thống đang kiểm tra các ngăn khả dụng tại Locker {lockerCode}.</p>
           </div>
         );
@@ -1920,14 +1944,14 @@ export function DeliveryFlow() {
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <p className="text-sm font-medium text-muted">Ngăn tủ</p>
-                        <p className="mt-1 text-[4.2rem] font-black leading-none tracking-[-0.08em] text-[#ff5b16]">{compartmentCode}</p>
+                        <p className="mt-1 text-[4.2rem] font-black leading-none tracking-[-0.08em] text-accent">{compartmentCode}</p>
                       </div>
                       <Chip className="shrink-0" color="success" size="sm" variant="soft">
                         <LockOpen className="size-3.5" /> Đã phân ngăn
                       </Chip>
                     </div>
                     <div className="mt-4 flex items-center gap-2 text-sm font-medium text-muted">
-                      <MapPin className="size-5 shrink-0 text-[#ff5b16]" />
+                      <MapPin className="size-5 shrink-0 text-accent" />
                       <span>Tủ Boxora · {lockerCode}</span>
                     </div>
                   </Card.Content>
@@ -1954,7 +1978,7 @@ export function DeliveryFlow() {
         return (
           <div className="flex flex-1 flex-col">
             <div className="text-center">
-              <h1 className="text-[1.9rem] font-extrabold tracking-[-0.05em] text-[#172033]">Hãy đóng cửa ngăn {compartmentCode}</h1>
+              <h1 className="text-[1.9rem] font-extrabold tracking-[-0.05em] text-foreground">Hãy đóng cửa ngăn {compartmentCode}</h1>
               <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted">
                 Lượt gửi chỉ hoàn tất khi cảm biến xác nhận cửa đã đóng.
               </p>
@@ -2101,20 +2125,20 @@ export function DeliveryFlow() {
         return (
           <Form className="flex flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); void submitIncident(); }}>
             <div className="mb-5">
-              <h1 className="text-[1.75rem] font-bold tracking-[-0.045em] text-[#172033]">Báo sự cố tại tủ</h1>
-              <p className="mt-1 text-sm leading-6 text-[#595959]">Bộ phận vận hành của Locker {lockerCode} sẽ nhận và xử lý báo cáo này.</p>
+              <h1 className="text-[1.75rem] font-bold tracking-[-0.045em] text-foreground">Báo sự cố tại tủ</h1>
+              <p className="mt-1 text-sm leading-6 text-muted">Bộ phận vận hành của Locker {lockerCode} sẽ nhận và xử lý báo cáo này.</p>
             </div>
 
             <Card className={`gap-0 p-0 ${SURFACE_CARD_CLASS}`}>
               <Card.Content className="p-4">
                 <div aria-labelledby="guest-incident-type-heading" className="flex flex-col gap-2" role="radiogroup">
-                  <span className="mb-1 text-sm font-semibold text-[#303747]" id="guest-incident-type-heading">Loại sự cố</span>
+                  <span className="mb-1 text-sm font-semibold text-foreground" id="guest-incident-type-heading">Loại sự cố</span>
                   {INCIDENT_TYPES.map((item) => {
                     const isSelected = incidentType === item.value;
                     return (
                       <label
                         key={item.value}
-                        className={`flex w-full cursor-pointer flex-col gap-1 rounded-2xl border px-3 py-3 transition-colors has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-[#0068CC] ${
+                        className={`flex w-full cursor-pointer flex-col gap-1 rounded-2xl border px-3 py-3 transition-colors has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-[var(--focus)] ${
                           isSelected
                             ? "border-[#ff5b16] bg-[#fff5ed]"
                             : "border-[#f1e6de] bg-white"
@@ -2123,15 +2147,15 @@ export function DeliveryFlow() {
                         <span className="flex items-start gap-3">
                           <input
                             checked={isSelected}
-                            className="mt-0.5 size-4 shrink-0 appearance-none rounded-full border border-[#667085] bg-white checked:border-[5px] checked:border-[#C43B00] focus-visible:outline-none"
+                            className="mt-0.5 size-4 shrink-0 appearance-none rounded-full border border-border bg-white checked:border-[5px] checked:border-[#C43B00] focus-visible:outline-none"
                             name="guest-incident-type"
                             type="radio"
                             value={item.value}
                             onChange={() => { setIncidentType(item.value); setIncidentError(""); }}
                           />
-                          <span className="text-sm font-semibold text-[#172033]">{item.label}</span>
+                          <span className="text-sm font-semibold text-foreground">{item.label}</span>
                         </span>
-                        <span className="pl-7 text-xs text-[#595959]">{item.hint}</span>
+                        <span className="pl-7 text-xs text-muted">{item.hint}</span>
                       </label>
                     );
                   })}
@@ -2147,9 +2171,9 @@ export function DeliveryFlow() {
                   value={incidentDescription}
                   onChange={(value) => { setIncidentDescription(value.slice(0, INCIDENT_DESCRIPTION_MAX)); setIncidentError(""); }}
                 >
-                  <Label className="font-semibold text-[#303747]">Mô tả sự cố</Label>
+                  <Label className="font-semibold text-foreground">Mô tả sự cố</Label>
                   <TextArea className="mt-2 min-h-28 rounded-xl" placeholder="Ví dụ: Ngăn A03 không mở sau khi bấm mở, cửa vẫn khóa." rows={4} />
-                  <Description className="mt-1 text-xs [--muted:#595959] text-[#595959]">{incidentDescription.trim().length}/{INCIDENT_DESCRIPTION_MAX} ký tự</Description>
+                  <Description className="mt-1 text-xs  text-muted">{incidentDescription.trim().length}/{INCIDENT_DESCRIPTION_MAX} ký tự</Description>
                 </TextField>
               </Card.Content>
             </Card>
@@ -2161,7 +2185,7 @@ export function DeliveryFlow() {
                   value={incidentContactName}
                   onChange={(value) => setIncidentContactName(value.slice(0, 150))}
                 >
-                  <Label className="font-semibold text-[#303747]">Tên người báo (không bắt buộc)</Label>
+                  <Label className="font-semibold text-foreground">Tên người báo (không bắt buộc)</Label>
                   <Input className="mt-1.5 rounded-xl" placeholder="Ví dụ: Anh Minh - Shipper" />
                 </TextField>
                 <TextField
@@ -2169,7 +2193,7 @@ export function DeliveryFlow() {
                   value={incidentContactPhone}
                   onChange={(value) => setIncidentContactPhone(value.slice(0, 20))}
                 >
-                  <Label className="font-semibold text-[#303747]">Số điện thoại liên hệ của bạn (không bắt buộc)</Label>
+                  <Label className="font-semibold text-foreground">Số điện thoại liên hệ của bạn (không bắt buộc)</Label>
                   <Input className="mt-1.5 rounded-xl" inputMode="tel" placeholder="Chỉ nhập số của bạn để vận hành liên hệ lại" />
                 </TextField>
               </Card.Content>
@@ -2252,8 +2276,8 @@ export function DeliveryFlow() {
         return (
           <div className="flex flex-1 flex-col">
             <div className="mb-4">
-              <h1 className="text-[1.75rem] font-bold tracking-[-0.045em] text-[#172033]">Tra cứu trạng thái sự cố</h1>
-              <p className="mt-1 text-sm leading-6 text-[#595959]">
+              <h1 className="text-[1.75rem] font-bold tracking-[-0.045em] text-foreground">Tra cứu trạng thái sự cố</h1>
+              <p className="mt-1 text-sm leading-6 text-muted">
                 Nhập đủ mã tham chiếu (INC-...) và mã tra cứu bảo mật được cấp khi gửi báo cáo (bắt buộc cả hai mã khi tra cứu bằng tay).
               </p>
             </div>
@@ -2275,7 +2299,7 @@ export function DeliveryFlow() {
                   invalidateIncidentLookup();
                 }}
               >
-                <Label className="font-semibold text-[#303747]">Mã tham chiếu sự cố (INC-...)</Label>
+                <Label className="font-semibold text-foreground">Mã tham chiếu sự cố (INC-...)</Label>
                 <Input
                   aria-describedby={lookupReferenceError ? "lookup-reference-error" : undefined}
                   className="mt-1.5 rounded-xl font-mono uppercase"
@@ -2284,7 +2308,7 @@ export function DeliveryFlow() {
                 />
                 <p
                   aria-live="polite"
-                  className={lookupReferenceError ? "mt-1 text-xs font-medium text-[#B42318]" : "sr-only"}
+                  className={lookupReferenceError ? "mt-1 text-xs font-medium text-danger" : "sr-only"}
                   id="lookup-reference-error"
                 >
                   {lookupReferenceError}
@@ -2300,7 +2324,7 @@ export function DeliveryFlow() {
                   invalidateIncidentLookup();
                 }}
               >
-                <Label className="font-semibold text-[#303747]">Mã tra cứu bảo mật</Label>
+                <Label className="font-semibold text-foreground">Mã tra cứu bảo mật</Label>
                 <Input
                   aria-describedby={lookupTokenError ? "lookup-token-error" : undefined}
                   className="mt-1.5 rounded-xl font-mono"
@@ -2309,7 +2333,7 @@ export function DeliveryFlow() {
                 />
                 <p
                   aria-live="polite"
-                  className={lookupTokenError ? "mt-1 text-xs font-medium text-[#B42318]" : "sr-only"}
+                  className={lookupTokenError ? "mt-1 text-xs font-medium text-danger" : "sr-only"}
                   id="lookup-token-error"
                 >
                   {lookupTokenError}
@@ -2333,7 +2357,7 @@ export function DeliveryFlow() {
                       <span className="text-xs font-semibold text-muted">Tủ {lookupResult.lockerCode}</span>
                     </div>
 
-                    <div className="space-y-2 rounded-2xl border border-[#f2e7df] bg-[#fffaf6] p-3">
+                    <div className="space-y-2 rounded-2xl border border-border bg-background p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs text-muted">Trạng thái hiện tại</span>
                         <Chip color={lookupSummary.tone} size="sm" variant="soft">
@@ -2342,16 +2366,16 @@ export function DeliveryFlow() {
                       </div>
                       <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
                         <span className="text-xs text-muted">Bước tiếp theo</span>
-                        <span className="font-semibold text-[#172033] [overflow-wrap:anywhere]">
+                        <span className="font-semibold text-foreground [overflow-wrap:anywhere]">
                           {lookupSummary.nextStepLabel}
                         </span>
                       </div>
                       {lookupSummary.etaLine ? (
-                        <p className="text-xs font-medium text-[#8b3c0d]">{lookupSummary.etaLine}</p>
+                        <p className="text-xs font-medium text-accent-soft-foreground">{lookupSummary.etaLine}</p>
                       ) : null}
                     </div>
 
-                    <p className="font-bold text-[#172033] [overflow-wrap:anywhere]">{lookupResult.title}</p>
+                    <p className="font-bold text-foreground [overflow-wrap:anywhere]">{lookupResult.title}</p>
                     {lookupResult.resolutionSummary ? (
                       <p className="rounded-xl bg-success-soft p-3 text-sm text-success-soft-foreground">
                         Kết quả: {lookupResult.resolutionSummary}
@@ -2360,8 +2384,8 @@ export function DeliveryFlow() {
                     {lookupResult.timeline.length > 0 ? (
                       <ol className="space-y-2 border-t border-border pt-3 text-xs">
                         {lookupResult.timeline.map((step, idx) => (
-                          <li key={idx} className="border-l-2 border-[#f6c8ad] pl-3">
-                            <p className="font-medium text-[#172033] [overflow-wrap:anywhere]">
+                          <li key={idx} className="border-l-2 border-accent/35 pl-3">
+                            <p className="font-medium text-foreground [overflow-wrap:anywhere]">
                               {step.notes || timelineLabels[step.actionType] || step.actionType}
                             </p>
                             <p className="text-muted">
@@ -2433,7 +2457,7 @@ export function DeliveryFlow() {
     <div className="min-h-dvh bg-surface-secondary sm:py-8">
       <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col bg-background sm:min-h-[calc(100dvh-4rem)] sm:overflow-hidden sm:rounded-3xl sm:border sm:border-border sm:shadow-sm">
         <AppHeader isBackDisabled={openingDoor || ["receive-opened", "waiting", "searching", "compartment", "closing", "invalid-locker"].includes(screen)} lockerCode={lockerCode} goBack={goBack} />
-        <main className={`safe-bottom flex flex-1 flex-col px-5 pb-6 sm:px-7 ${screen === "receive-otp" ? "bg-[#fffaf6] pt-0" : ["receive-details", "receive-open-failed", "receive-opened", "receive-success"].includes(screen) ? "bg-[#fffaf6] pt-5" : screen === "recipient" ? "pt-4" : "pt-7"}`}>
+        <main className={`safe-bottom flex flex-1 flex-col px-5 pb-6 sm:px-7 ${screen === "receive-otp" ? "bg-background pt-0" : ["receive-details", "receive-open-failed", "receive-opened", "receive-success"].includes(screen) ? "bg-background pt-5" : screen === "recipient" ? "pt-4" : "pt-7"}`}>
           {content}
           <LockerSupport key={lockerCode} lockerCode={lockerCode} reference={screen === "incident-success" ? incidentReference : screen.startsWith("receive-") ? pickupSession?.returnRequestId : deliverySession?.id ?? (unavailableDeliveryId || undefined)} />
         </main>
@@ -2449,7 +2473,7 @@ export function DeliveryFlow() {
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img alt="Ảnh kiện hàng phóng to" className="max-h-full max-w-full object-contain" src={imageUrl} />
-          <Button isIconOnly aria-label="Đóng ảnh" className="absolute right-3 top-3 size-11 bg-white/90 text-[#172033]" onPress={() => setIsPhotoZoomed(false)}>
+          <Button isIconOnly aria-label="Đóng ảnh" className="absolute right-3 top-3 size-11 bg-white/90 text-foreground" onPress={() => setIsPhotoZoomed(false)}>
             <Xmark className="size-6" />
           </Button>
         </div>

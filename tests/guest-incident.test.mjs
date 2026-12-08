@@ -161,8 +161,8 @@ test('guest incident lookup requires lookup token or session and renders status/
   const normalized = () => h.text().replace(/\s+/g, ' ');
   assert.equal(normalized().includes('INC-...') && normalized().includes('mã tra cứu bảo mật') && normalized().includes('bắt buộc'), true);
   const submitBtn = h.button('Tra cứu trạng thái');
-  assert.equal(submitBtn.props.className.includes('bg-[#C43B00]'), true);
-  assert.equal(submitBtn.props.className.includes('text-white'), true);
+  assert.equal(submitBtn.props.className.includes('bg-accent'), true);
+  assert.equal(submitBtn.props.className.includes('text-accent-foreground'), true);
 
   const fields = h.find('TextField');
   fields[0].props.onChange('INC-TEST1234');
@@ -433,7 +433,7 @@ test('guest incident report uses native radio group with 5 options, clear focus 
   const radios = h.find('input').filter(node => node.props.type === 'radio');
   assert.equal(radios.length, 5);
   assert.equal(radios.every(node => node.props.name === 'guest-incident-type' && node.props.checked === false), true);
-  assert.equal(radios.every(node => (node.props.className ?? '').includes('border-[#667085]')), true);
+  assert.equal(radios.every(node => (node.props.className ?? '').includes('border-border')), true);
   assert.equal(h.find('label').some(node => (node.props.className ?? '').includes('has-[input:focus-visible]:outline-2')), true);
 
   // Select each of the 5 options and confirm checked state updates exclusively.
@@ -445,10 +445,10 @@ test('guest incident report uses native radio group with 5 options, clear focus 
   }
 
   const submitBtn = h.button('Gửi báo cáo sự cố');
-  assert.equal(submitBtn.props.className.includes('bg-[#C43B00]'), true);
-  assert.equal(submitBtn.props.className.includes('text-white'), true);
+  assert.equal(submitBtn.props.className.includes('bg-accent'), true);
+  assert.equal(submitBtn.props.className.includes('text-accent-foreground'), true);
   assert.equal(h.text().replace(/\s+/g, ' ').includes('Bộ phận vận hành của Locker LKR-A'), true);
-  assert.equal(h.find('p').some(n => (n.props.className ?? '').includes('text-[#595959]')), true);
+  assert.equal(h.find('p').some(n => (n.props.className ?? '').includes('text-muted')), true);
   h.unmount();
 });
 
@@ -568,8 +568,8 @@ test('guest incident lookup links errors via stable aria-describedby, uses #B423
 
   const refErrNode = h.find('p').find(n => n.props.id === 'lookup-reference-error');
   const tokenErrNode = h.find('p').find(n => n.props.id === 'lookup-token-error');
-  assert.equal(refErrNode?.props.className.includes('text-[#B42318]'), true);
-  assert.equal(tokenErrNode?.props.className.includes('text-[#B42318]'), true);
+  assert.equal(refErrNode?.props.className.includes('text-danger'), true);
+  assert.equal(tokenErrNode?.props.className.includes('text-danger'), true);
 
   // Typing a reference updates error link and focuses token input after commit if token is still empty.
   h.find('TextField')[0].props.onChange('INC-1234ABCD');
